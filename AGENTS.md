@@ -4,12 +4,40 @@ This file tells human contributors and AI coding agents how to work in this repo
 
 ## 1. Project overview
 
-<!-- Fill in before the first real task. -->
+- **What it is:** A DeepSeek Harness bundle that adds local voice input to the Web UI. It uses TinyASR, a multilingual INT4 Zipformer speech recognition library. The user picks a language, clicks a microphone button, and sends the transcript to the agent. An optional silence window can send the transcript automatically.
+- **Stack:** TypeScript, React, Cordis, Schemastery, Vitest, oxlint, tsdown, pnpm 11.28.5. The Host runs TinyASR through its WebAssembly build. DSH 0.3.0-rc.4. Node 24.22.3 or newer, or Node 26.13.1 or newer.
+- **Entry points:** `package.json` declares the bundle and its `dsh.bundle.patch`. `cordis.patch.yml` inserts the plugin row. `src/index.ts` is the Host plugin. `src/client/index.ts` is the Client plugin. `locale/en.json` holds the bundle metadata. `icon.svg` is the plugin icon. Install the bundle with `dsh plugin --profile <name> add <bundle-path>`. Run the Web UI with `dsh web`.
+- **Data:** The plugin reads microphone audio from the browser and TinyASR model assets from the configured download origin. It writes verified model assets under `dataRoot`. It writes user preferences through the Settings service. It inserts transcripts into the composer draft. The host composer sends the draft when the user presses Enter or when auto-send submits it. The plugin never writes recordings to disk and never sends audio to a third-party service.
 
-- **What it is:** <one sentence describing the project>
-- **Stack:** <languages, frameworks, runtime versions>
-- **Entry points:** <main source files and how the app starts>
-- **Data:** <what the project reads, stores, or sends>
+### Planned layout
+
+The repository has no source tree yet. The first implementation will use this layout:
+
+```text
+ds_voice_mode/
+├── package.json
+├── cordis.patch.yml
+├── icon.svg
+├── locale/
+│   └── en.json
+├── src/
+│   ├── index.ts
+│   ├── config.ts
+│   ├── service.ts
+│   ├── runtime/
+│   │   ├── manifest.ts
+│   │   ├── languages.ts
+│   │   ├── wasm.ts
+│   │   └── worker.ts
+│   └── client/
+│       ├── index.ts
+│       ├── VoiceInput.tsx
+│       ├── audio.ts
+│       ├── silence.ts
+│       └── locales.ts
+├── tests/
+└── docs/
+```
 
 ## 2. Core rules
 
@@ -39,6 +67,17 @@ These apply to every task, small or large.
 
 - Name test cases for the behavior and the outcome. A test name documents the contract better than a comment does.
 
+### Voice and audio
+
+- Treat recordings, transcripts, and speaker data as sensitive. Keep them in memory. Never write them to disk, commit them, or log them.
+- The browser owns microphone capture. The Host owns model preparation and inference. The Client never downloads model files.
+- Send audio to the Host as canonical 16 kHz mono PCM16 WAV, base64 encoded. Validate the header and length before decoding.
+- Run inference off the main event loop. Serialize requests. Honor `AbortSignal`. Release the microphone and worker on cancellation.
+- Never add a cloud speech provider. This project is local-only.
+- Model assets are large. Do not commit them. Download them at runtime. Verify size and SHA-256 before loading.
+- The first version has one provider: TinyASR. Do not add a provider registry before a second provider needs it.
+- The first version has no wake word, streaming captions, or speech synthesis. Do not add them without a new task.
+
 ### Workflow
 
 - Read the relevant code before editing it. Search first; do not guess at file paths or APIs.
@@ -48,7 +87,7 @@ These apply to every task, small or large.
 
 - Never create a git commit unless the user explicitly asks for one.
 - Ask before deleting files, changing public APIs, or touching data the user may care about.
-- When the user asks a question, just answer the question. Do not implement anything unless the user explicitly asks you to implement.
+- When the user asks a question, answer the question. Do not implement anything unless the user explicitly asks you to implement.
 
 ### Formal verification
 
@@ -56,14 +95,16 @@ These apply to every task, small or large.
 - Describe the behavior. Write the rules in a plan. Review them with the user before proving.
 - A proof covers only the approved rules. Check the rules and assumptions before relying on the result.
 - Add the proof check to the build and CI.
+- The first proof covers the recording state machine and the silence detector.
 
 ## 3. How to work
 
 ### Starting a task
 
-1. Read this file, then the README and project config (package.json, Cargo.toml, go.mod, or equivalent).
-2. Find the code involved with search tools. Read enough of it to understand the current behavior.
-3. For non-trivial tasks, state the plan in a few lines before editing: what changes, which files, how to verify.
+1. Read this file, then the README and `package.json`.
+2. Read the DSH plugin references in the installed DSH checkout before using a Host or Client API. The running DSH version is the authority. The loaded `dsh-doc` skill lists the references.
+3. Find the code involved with search tools. Read enough of it to understand the current behavior.
+4. For non-trivial tasks, state the plan in a few lines before editing: what changes, which files, how to verify.
 
 ### While editing
 
@@ -86,6 +127,10 @@ These apply to every task, small or large.
 - Handle errors where the code can respond to them. Do not swallow exceptions.
 - Prefer the standard library and idiomatic code over a new dependency.
 - Add a dependency only when it saves real work. Name the reason in the change.
+- Keep the Host and Client in separate modules. The Client never imports Host-only packages.
+- Use branded types for provider ids and language codes. Do not use plain strings where a branded type exists.
+- Name audio fields with units: `silenceSeconds`, `maxAudioBytes`, `audioSeconds`, `inferenceSeconds`.
+- Use one name for the model: TinyASR. Do not mix TinyASR, tinyasr, and ASR model.
 
 ## 5. Complexity budget
 
@@ -98,14 +143,19 @@ Simple wins. When in doubt, write the straightforward version.
 
 ## 6. Commands
 
-<!-- Fill in with the real commands. -->
+The repository has no package manifest yet. These commands describe the target package. They are not available until the package exists.
 
-- **Dev server:** `<command>`
-- **Tests:** `<command>`
-- **Lint:** `<command>`
-- **Type check:** `<command>`
-- **Build:** `<command>`
-- **Format:** `<command>`
+- **Install dependencies:** `pnpm install`
+- **Build:** `pnpm build`
+- **Tests:** `pnpm test`
+- **Lint:** `pnpm lint`
+- **Type check:** `pnpm typecheck`
+- **Format:** no formatter is configured. Match the surrounding file style.
+- **Pack:** `pnpm pack`
+- **Install the bundle:** `dsh plugin --profile <name> add <absolute-bundle-path>`
+- **Show the composed config:** `dsh --profile <name> --dump-config`
+- **Run the Web UI:** `dsh web` or `dsh --profile <name>`
+- **Dev server with client HMR:** `pnpm dev:web` from the DSH checkout
 
 ## 7. Testing
 
@@ -113,6 +163,13 @@ Simple wins. When in doubt, write the straightforward version.
 - Test public behavior: inputs, outputs, side effects. Do not test private internals.
 - Keep tests short and readable. A test that needs setup gymnastics is testing the wrong thing.
 - Run the tests that cover the change. Run the full suite before finishing a larger task.
+- Test the WAV encoder with known samples. Check the header, the sample rate, and the byte order.
+- Test the silence detector with synthetic RMS sequences. Check the speech time, the silence time, and the stop decision.
+- Test the language-to-pack mapping for every language in the manifest.
+- Test the model manifest verification with wrong sizes and wrong hashes.
+- Test cancellation and disposal. Check that the microphone and worker release their resources.
+- Do not run inference against a real model in unit tests. Use a fixture or a fake worker.
+- Run the Web client tests for the slot component.
 
 ## 8. Git
 
@@ -127,6 +184,9 @@ Simple wins. When in doubt, write the straightforward version.
 
 - Update the README and this file when the project structure, commands, or rules change.
 - Document public APIs and non-obvious decisions where the code lives.
+- Document the Host and Client contracts at the module boundary.
+- The README states what to run, what the output is, and what the result does not do.
+- Link the TinyASR model card and the DSH plugin references. Do not copy their text.
 
 ### Writing prose
 
@@ -149,6 +209,12 @@ Simple wins. When in doubt, write the straightforward version.
 - Do not log secrets, tokens, or personal data.
 - This project handles voice and audio. Treat recordings, transcripts, and speaker data as sensitive. Do not send them to third-party services without the user's explicit consent, and never commit them.
 - Check what a new dependency collects or sends before adding it.
+- The plugin has no cloud provider. Do not add one without a new task and explicit user consent.
+- Model downloads use the configured origins. Do not send audio to the download origin.
+- Verify model hashes. Do not load an unverified model.
+- Do not log audio bytes, transcripts, or microphone device labels.
+- Do not commit recordings, transcripts, or model assets.
+- The browser requires HTTPS or loopback for microphone access. Do not serve the UI over plain HTTP on a remote host.
 
 ## 11. When stuck
 
