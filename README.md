@@ -21,6 +21,9 @@ This repository holds the design and contributor rules for the plugin. It has no
 - **VAD:** Voice activity detection. It finds speech in audio.
 - **RMS:** Root mean square. The plugin uses it as a measure of audio level.
 - **PCM16 WAV:** A WAV file with 16-bit integer samples. The Host accepts this format.
+- **PDD Kit:** Proof-Driven Development Kit. It writes rules, proves code, and adds checks to CI.
+- **Plan:** A Markdown file under `plans/` that states behavior and rules. Its name starts with the UTC date and time.
+- **Proof:** A check that the code follows the approved rules.
 
 ## Features
 
@@ -268,6 +271,7 @@ ds_voice_mode/
 │       ├── audio.ts
 │       ├── silence.ts
 │       └── locales.ts
+├── plans/
 ├── tests/
 └── docs/
 ```
@@ -362,8 +366,11 @@ pnpm build
 pnpm test
 pnpm lint
 pnpm typecheck
+pnpm proof
 pnpm pack
 ```
+
+The `pnpm proof` script runs the PDD Kit verifier. It is added when the package exists.
 
 Install the packed bundle into a DSH profile:
 
@@ -374,6 +381,99 @@ dsh web
 ```
 
 Run the Web client tests with the DSH client test runtime. The tests use a fake Host service. They do not load a real model.
+
+### Formal verification
+
+The project uses [PDD Kit](https://github.com/githubnext/pdd-kit) for behavior-changing tasks. PDD Kit is a research prototype from Microsoft Research and GitHub Next. It can change between releases. Pin the version in the project.
+
+The workflow has these steps:
+
+1. Describe the behavior to the agent.
+2. The agent writes a plan under `plans/` with `Status: draft`.
+3. Review the rules with the user. The user approves them.
+4. The plan changes to `Status: ready to prove`.
+5. Implement the code.
+6. Ask the agent to prove the plan.
+7. The agent runs the verifier and tests, fixes the code or the spec, and reports the result.
+8. Add the proof check to the build and CI.
+9. Keep the plan and the proof report in `plans/`.
+
+Write the plan before implementation. A plan written after implementation can fit the code instead of the intent.
+
+A short plan contains:
+
+- Task and behavior.
+- Numbered rules.
+- Assumptions.
+- Edge cases.
+- Out-of-scope behavior.
+- Proof scope.
+- Status: `draft`, `ready to prove`, or `proved`.
+
+The plan does not restate the code. It states what the code must do.
+
+Name the plan file `YYYY-MM-DD-HHMM-<slug>.md` in UTC. Example: `2026-12-30-2315-recording-state-machine.md`. The timestamp records the plan creation time. It marks the task start. The proof report records the completion time.
+
+The plan front matter records `Created` at second precision. Add `Proved` when the proof passes.
+
+For example, name the recording state machine plan `2026-12-30-2315-recording-state-machine.md`. Its content starts like this:
+
+```md
+---
+Status: draft
+Created: 2026-12-30T23:15:00Z
+---
+
+# Recording state machine
+
+## Behavior
+
+The recording starts when the user clicks the microphone. It stops on Stop, Escape, page hide, session change, or silence.
+
+## Rules
+
+1. The microphone starts only after the user grants access.
+2. Escape stops the recording and releases the microphone.
+3. The silence detector stops the recording after `silenceSeconds` below `silenceThreshold`.
+4. The silence detector requires `minSpeechSeconds` above the threshold.
+5. The recording stops at `maxDurationSeconds`.
+6. A session change cancels the recording.
+7. The plugin releases the microphone on unmount.
+
+## Assumptions
+
+- The browser provides a monotonic clock.
+- The RMS level is measured every 100 ms.
+
+## Out of scope
+
+- Streaming captions.
+- Wake word.
+```
+
+| Task | Plan |
+| --- | --- |
+| Feature | Full plan: rules, state machine, inputs, outputs, errors, cancellation, edge cases. |
+| Bug fix | Short plan: failing rule, expected rule, regression case, proof scope. |
+| Refactor | Characterization plan: existing rules must still hold. |
+| Small pure function | Inline check. No plan file. |
+| Docs-only or cosmetic task | No proof. |
+| Exploratory spike | No plan until the behavior is settled. |
+
+The project is TypeScript, so PDD Kit uses LemmaScript. For state machines, the agent can check a TLA+ model and compare it with the implementation through tests. A proof about the model alone does not prove the code.
+
+The proof report separates four labels:
+
+| Label | Meaning |
+| --- | --- |
+| Proven | The proof passed for every input the spec covers, under its stated assumptions. |
+| Tested | The tests passed for specific examples. |
+| Trusted | The proof relies on an assumption it does not check. |
+| Not applicable | The property is outside the spec. |
+
+A proof covers only the approved rules. Review the rules and assumptions before relying on the result.
+
+The first proof covers the recording state machine and the silence detector.
 
 ### Verification
 
@@ -460,7 +560,8 @@ TinyASR and its model files use Apache-2.0. Silero VAD uses MIT. The models were
 4. Add unit tests and Web client tests.
 5. Add localization and the plugin icon.
 6. Add the plugin detail page.
-7. Publish the bundle.
+7. Add the proof check to the build and CI.
+8. Publish the bundle.
 
 ## License
 
@@ -486,3 +587,4 @@ TinyASR and its model files use Apache-2.0. Silero VAD uses MIT. The models were
 - [DeepSeek Harness voice input subsystem](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/voice-input.md)
 - [DeepSeek Harness plugin packaging guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/publish.md)
 - [DeepSeek Harness plugin configuration guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/config.md)
+- [PDD Kit](https://github.com/githubnext/pdd-kit)

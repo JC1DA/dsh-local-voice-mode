@@ -5,7 +5,7 @@ This file tells human contributors and AI coding agents how to work in this repo
 ## 1. Project overview
 
 - **What it is:** A DeepSeek Harness bundle that adds local voice input to the Web UI. It uses TinyASR, a multilingual INT4 Zipformer speech recognition library. The user picks a language, clicks a microphone button, and sends the transcript to the agent. An optional silence window can send the transcript automatically.
-- **Stack:** TypeScript, React, Cordis, Schemastery, Vitest, oxlint, tsdown, pnpm 11.28.5. The Host runs TinyASR through its WebAssembly build. DSH 0.3.0-rc.4. Node 24.22.3 or newer, or Node 26.13.1 or newer.
+- **Stack:** TypeScript, React, Cordis, Schemastery, Vitest, oxlint, tsdown, pnpm 11.28.5, PDD Kit. The Host runs TinyASR through its WebAssembly build. DSH 0.3.0-rc.4. Node 24.22.3 or newer, or Node 26.13.1 or newer.
 - **Entry points:** `package.json` declares the bundle and its `dsh.bundle.patch`. `cordis.patch.yml` inserts the plugin row. `src/index.ts` is the Host plugin. `src/client/index.ts` is the Client plugin. `locale/en.json` holds the bundle metadata. `icon.svg` is the plugin icon. Install the bundle with `dsh plugin --profile <name> add <bundle-path>`. Run the Web UI with `dsh web`.
 - **Data:** The plugin reads microphone audio from the browser and TinyASR model assets from the configured download origin. It writes verified model assets under `dataRoot`. It writes user preferences through the Settings service. It inserts transcripts into the composer draft. The host composer sends the draft when the user presses Enter or when auto-send submits it. The plugin never writes recordings to disk and never sends audio to a third-party service.
 
@@ -35,6 +35,7 @@ ds_voice_mode/
 │       ├── audio.ts
 │       ├── silence.ts
 │       └── locales.ts
+├── plans/
 ├── tests/
 └── docs/
 ```
@@ -91,11 +92,18 @@ These apply to every task, small or large.
 
 ### Formal verification
 
-- Use [PDD Kit](https://github.com/githubnext/pdd-kit) to formally verify every new task.
-- Describe the behavior. Write the rules in a plan. Review them with the user before proving.
+- Use [PDD Kit](https://github.com/githubnext/pdd-kit) for every behavior-changing task: a feature, a bug fix, or a refactor.
+- Describe the behavior. The agent writes the rules in a plan under `plans/`. Review the rules with the user before proving.
+- The plan says `Status: ready to prove` only after the user approves the rules.
+- Name each plan `YYYY-MM-DD-HHMM-<slug>.md` in UTC, for example `2026-12-30-2315-recording-state-machine.md`. The timestamp records the plan creation time. The proof report records the completion time.
+- Write the plan before implementation. A plan written after implementation can fit the code instead of the intent.
 - A proof covers only the approved rules. Check the rules and assumptions before relying on the result.
+- Run the proof after implementation. The agent runs the verifier and tests, fixes the code or the spec, and reports the result.
 - Add the proof check to the build and CI.
+- Keep the plan and the proof report in `plans/`. The report separates Proven, Tested, Trusted, and Not applicable.
+- A small pure function can use an inline check without a plan file. A docs-only or cosmetic task does not need a proof.
 - The first proof covers the recording state machine and the silence detector.
+- PDD Kit is a research prototype. It can change between releases. Pin the version in the project.
 
 ## 3. How to work
 
@@ -105,6 +113,7 @@ These apply to every task, small or large.
 2. Read the DSH plugin references in the installed DSH checkout before using a Host or Client API. The running DSH version is the authority. The loaded `dsh-doc` skill lists the references.
 3. Find the code involved with search tools. Read enough of it to understand the current behavior.
 4. For non-trivial tasks, state the plan in a few lines before editing: what changes, which files, how to verify.
+5. For a behavior-changing task, write the PDD Kit plan under `plans/` before editing. Name it `YYYY-MM-DD-HHMM-<slug>.md` in UTC. Review the rules with the user. The plan says `Status: ready to prove` only after approval.
 
 ### While editing
 
@@ -151,6 +160,7 @@ The repository has no package manifest yet. These commands describe the target p
 - **Lint:** `pnpm lint`
 - **Type check:** `pnpm typecheck`
 - **Format:** no formatter is configured. Match the surrounding file style.
+- **Prove a plan:** `pnpm proof` (target; PDD Kit verifier)
 - **Pack:** `pnpm pack`
 - **Install the bundle:** `dsh plugin --profile <name> add <absolute-bundle-path>`
 - **Show the composed config:** `dsh --profile <name> --dump-config`
@@ -170,6 +180,8 @@ The repository has no package manifest yet. These commands describe the target p
 - Test cancellation and disposal. Check that the microphone and worker release their resources.
 - Do not run inference against a real model in unit tests. Use a fixture or a fake worker.
 - Run the Web client tests for the slot component.
+- Run the proof check for the changed plan. A proof covers only the approved rules.
+- Keep the proof report beside the plan in `plans/`.
 
 ## 8. Git
 
@@ -187,6 +199,8 @@ The repository has no package manifest yet. These commands describe the target p
 - Document the Host and Client contracts at the module boundary.
 - The README states what to run, what the output is, and what the result does not do.
 - Link the TinyASR model card and the DSH plugin references. Do not copy their text.
+- Keep plans and proof reports in `plans/`. Do not restate the code in a plan. State the behavior and the rules.
+- Name plan files `YYYY-MM-DD-HHMM-<slug>.md` in UTC. The timestamp is the plan creation time.
 
 ### Writing prose
 
