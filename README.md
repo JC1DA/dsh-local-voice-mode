@@ -21,9 +21,10 @@ This repository holds the design and contributor rules for the plugin. It has no
 - **VAD:** Voice activity detection. It finds speech in audio.
 - **RMS:** Root mean square. The plugin uses it as a measure of audio level.
 - **PCM16 WAV:** A WAV file with 16-bit integer samples. The Host accepts this format.
-- **PDD Kit:** Proof-Driven Development Kit. It writes rules, proves code, and adds checks to CI.
+- **PDD Kit:** Proof-Driven Development Kit, version 0.0.20. It writes plans, proves code, and adds checks to CI.
 - **Plan:** A Markdown file under `plans/` that states behavior and rules. Its name starts with the UTC date and time.
 - **Proof:** A check that the code follows the approved rules.
+- **SPOT:** A small proof test. The verifier proves it, and the test runner runs it.
 
 ## Features
 
@@ -366,11 +367,8 @@ pnpm build
 pnpm test
 pnpm lint
 pnpm typecheck
-pnpm proof
 pnpm pack
 ```
-
-The `pnpm proof` script runs the PDD Kit verifier. It is added when the package exists.
 
 Install the packed bundle into a DSH profile:
 
@@ -384,19 +382,29 @@ Run the Web client tests with the DSH client test runtime. The tests use a fake 
 
 ### Formal verification
 
-The project uses [PDD Kit](https://github.com/githubnext/pdd-kit) for behavior-changing tasks. PDD Kit is a research prototype from Microsoft Research and GitHub Next. It can change between releases. Pin the version in the project.
+The project uses [PDD Kit](https://github.com/githubnext/pdd-kit) 0.0.20 for behavior-changing tasks. PDD Kit is a research prototype from Microsoft Research and GitHub Next. It can change between releases. Pin the version in the project. PDD Kit is installed at `~/.pdd-kit/app` and available as `pdd-kit`. The skills are in `~/.dsh/skills/`.
 
 The workflow has these steps:
 
 1. Describe the behavior to the agent.
-2. The agent writes a plan under `plans/` with `Status: draft`.
+2. Use `pdd-plan` and `create-plan-artifact` to write the plan under `plans/` with `Status: draft`.
 3. Review the rules with the user. The user approves them.
-4. The plan changes to `Status: ready to prove`.
+4. Run `pdd-kit tool plan check plans/<key>.md`. Set `Status: ready to prove` only after it passes and the user approves.
 5. Implement the code.
-6. Ask the agent to prove the plan.
-7. The agent runs the verifier and tests, fixes the code or the spec, and reports the result.
-8. Add the proof check to the build and CI.
-9. Keep the plan and the proof report in `plans/`.
+6. Ask the agent to prove the plan with `pdd-prove`.
+7. The agent runs the backend checker and tests, fixes the code or the spec, and reports the result.
+8. Add the proof check to the build and CI with `pdd-ship`.
+9. Record progress with `pdd-kit tool progress record <key> <step>`. Keep the plan in `plans/` and the research in `research/`.
+
+Run these PDD Kit commands:
+
+```sh
+pdd-kit tool backend <file>…
+pdd-kit tool plan check plans/<key>.md
+pdd-kit tool progress show
+```
+
+Get two independent reviews before proof. The plan is not reviewed without them.
 
 Write the plan before implementation. A plan written after implementation can fit the code instead of the intent.
 
@@ -451,6 +459,8 @@ The recording starts when the user clicks the microphone. It stops on Stop, Esca
 - Wake word.
 ```
 
+The example is a short project plan. PDD Kit's `create-plan-artifact` shape adds Summary, Entrypoints, Formal Spec or Formal Model, Invariants, Glossary, and Decisions. `pdd-kit tool plan check` expects that shape.
+
 | Task | Plan |
 | --- | --- |
 | Feature | Full plan: rules, state machine, inputs, outputs, errors, cancellation, edge cases. |
@@ -460,7 +470,7 @@ The recording starts when the user clicks the microphone. It stops on Stop, Esca
 | Docs-only or cosmetic task | No proof. |
 | Exploratory spike | No plan until the behavior is settled. |
 
-The project is TypeScript, so PDD Kit uses LemmaScript. For state machines, the agent can check a TLA+ model and compare it with the implementation through tests. A proof about the model alone does not prove the code.
+The project is TypeScript, so PDD Kit uses LemmaScript. Run `pdd-kit tool lemmascript install` to install the pinned toolchain. For state machines, the agent can check a TLA+ model and compare it with the implementation through tests. A proof about the model alone does not prove the code.
 
 The proof report separates four labels:
 
@@ -560,7 +570,7 @@ TinyASR and its model files use Apache-2.0. Silero VAD uses MIT. The models were
 4. Add unit tests and Web client tests.
 5. Add localization and the plugin icon.
 6. Add the plugin detail page.
-7. Add the proof check to the build and CI.
+7. Add the PDD Kit proof check to the build and CI.
 8. Publish the bundle.
 
 ## License

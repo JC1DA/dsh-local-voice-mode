@@ -92,15 +92,15 @@ These apply to every task, small or large.
 
 ### Formal verification
 
-- Use [PDD Kit](https://github.com/githubnext/pdd-kit) for every behavior-changing task: a feature, a bug fix, or a refactor.
-- Describe the behavior. The agent writes the rules in a plan under `plans/`. Review the rules with the user before proving.
-- The plan says `Status: ready to prove` only after the user approves the rules.
+- Use [PDD Kit](https://github.com/githubnext/pdd-kit) 0.0.20 for every behavior-changing task: a feature, a bug fix, or a refactor. It is installed at `~/.pdd-kit/app` and available as `pdd-kit`. The skills are in `~/.dsh/skills/`.
+- Use `pdd-plan` and `create-plan-artifact` to write the plan under `plans/` before implementation. Review the rules with the user before proving.
 - Name each plan `YYYY-MM-DD-HHMM-<slug>.md` in UTC, for example `2026-12-30-2315-recording-state-machine.md`. The timestamp records the plan creation time. The proof report records the completion time.
-- Write the plan before implementation. A plan written after implementation can fit the code instead of the intent.
+- The plan says `Status: draft` at first. Set `Status: ready to prove` only after `pdd-kit tool plan check plans/<key>.md` passes and the user approves the rules.
+- Get two independent reviews before proof. The plan is not reviewed without them.
 - A proof covers only the approved rules. Check the rules and assumptions before relying on the result.
-- Run the proof after implementation. The agent runs the verifier and tests, fixes the code or the spec, and reports the result.
-- Add the proof check to the build and CI.
-- Keep the plan and the proof report in `plans/`. The report separates Proven, Tested, Trusted, and Not applicable.
+- Use `pdd-prove` to run the backend checker and tests. Fix the code or the spec, and report the result.
+- Record progress with `pdd-kit tool progress record <key> <step>`. Add the proof check to the build and CI with `pdd-ship`.
+- Keep the plan in `plans/` and the research in `research/`. The report separates Proven, Tested, Trusted, and Not applicable.
 - A small pure function can use an inline check without a plan file. A docs-only or cosmetic task does not need a proof.
 - The first proof covers the recording state machine and the silence detector.
 - PDD Kit is a research prototype. It can change between releases. Pin the version in the project.
@@ -113,7 +113,7 @@ These apply to every task, small or large.
 2. Read the DSH plugin references in the installed DSH checkout before using a Host or Client API. The running DSH version is the authority. The loaded `dsh-doc` skill lists the references.
 3. Find the code involved with search tools. Read enough of it to understand the current behavior.
 4. For non-trivial tasks, state the plan in a few lines before editing: what changes, which files, how to verify.
-5. For a behavior-changing task, write the PDD Kit plan under `plans/` before editing. Name it `YYYY-MM-DD-HHMM-<slug>.md` in UTC. Review the rules with the user. The plan says `Status: ready to prove` only after approval.
+5. For a behavior-changing task, use `pdd-plan` to write the plan under `plans/` before editing. Name it `YYYY-MM-DD-HHMM-<slug>.md` in UTC. Review the rules with the user. The plan says `Status: ready to prove` only after `pdd-kit tool plan check` passes and the user approves.
 
 ### While editing
 
@@ -152,7 +152,7 @@ Simple wins. When in doubt, write the straightforward version.
 
 ## 6. Commands
 
-The repository has no package manifest yet. These commands describe the target package. They are not available until the package exists.
+The repository has no package manifest yet. The `pnpm` commands describe the target package. They are not available until the package exists. PDD Kit 0.0.20 is installed and available as `pdd-kit`.
 
 - **Install dependencies:** `pnpm install`
 - **Build:** `pnpm build`
@@ -160,7 +160,10 @@ The repository has no package manifest yet. These commands describe the target p
 - **Lint:** `pnpm lint`
 - **Type check:** `pnpm typecheck`
 - **Format:** no formatter is configured. Match the surrounding file style.
-- **Prove a plan:** `pnpm proof` (target; PDD Kit verifier)
+- **Route a unit:** `pdd-kit tool backend <file>…`
+- **Check a plan:** `pdd-kit tool plan check plans/<key>.md`
+- **Show progress:** `pdd-kit tool progress show`
+- **Prove a plan:** `pdd-prove` (PDD Kit skill)
 - **Pack:** `pnpm pack`
 - **Install the bundle:** `dsh plugin --profile <name> add <absolute-bundle-path>`
 - **Show the composed config:** `dsh --profile <name> --dump-config`
@@ -180,8 +183,8 @@ The repository has no package manifest yet. These commands describe the target p
 - Test cancellation and disposal. Check that the microphone and worker release their resources.
 - Do not run inference against a real model in unit tests. Use a fixture or a fake worker.
 - Run the Web client tests for the slot component.
-- Run the proof check for the changed plan. A proof covers only the approved rules.
-- Keep the proof report beside the plan in `plans/`.
+- Run `pdd-kit tool plan check` for the changed plan. A proof covers only the approved rules.
+- Keep the plan in `plans/` and the research in `research/`. The report separates Proven, Tested, Trusted, and Not applicable.
 
 ## 8. Git
 
@@ -199,7 +202,7 @@ The repository has no package manifest yet. These commands describe the target p
 - Document the Host and Client contracts at the module boundary.
 - The README states what to run, what the output is, and what the result does not do.
 - Link the TinyASR model card and the DSH plugin references. Do not copy their text.
-- Keep plans and proof reports in `plans/`. Do not restate the code in a plan. State the behavior and the rules.
+- Keep plans in `plans/` and research in `research/`. Do not restate the code in a plan. State the behavior and the rules.
 - Name plan files `YYYY-MM-DD-HHMM-<slug>.md` in UTC. The timestamp is the plan creation time.
 
 ### Writing prose
