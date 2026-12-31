@@ -4,7 +4,7 @@ A DeepSeek Harness bundle that adds on-device voice input to the Web UI. It uses
 
 ## Status
 
-This repository holds the design and contributor rules for the plugin. It has no plugin code yet. The sections below describe the target behavior. They do not describe an installed feature.
+The first version is implemented. The package builds, packs, and installs into a DSH profile. The Host plugin composes into the profile tree. The Client bundle loads through the DSH module loader. Unit tests pass. The browser UI check is limited: the browser tools use a proxy that blocks loopback. The server response was checked with curl.
 
 ## Terms
 
@@ -89,21 +89,20 @@ The Host prepares one TinyASR model pack at a time. Preparation has these steps:
 1. Check the model cache for verified files.
 2. Download the selected `.tzf.gz` language pack.
 3. Download Silero VAD (`silero_vad.onnx.gz`).
-4. Download `tinylid.bin.gz` when the user selects `auto`.
-5. Download `tinypar.tpar.gz` when paragraph formatting is enabled.
-6. Verify each file size and SHA-256 hash against the pinned manifest.
-7. Gunzip the files into the cache directory.
-8. Load the WebAssembly module and the model pack.
+4. Download `tinypar.tpar.gz` for paragraph formatting.
+5. Verify each file size and SHA-256 hash against the pinned manifest.
+6. Gunzip the files into the cache directory.
+7. Load the WebAssembly module and the model pack.
 
 The plugin never downloads all language packs. It downloads the pack that the user selects. Verified files remain in the cache. The next session reuses them.
 
-TinyASR model packs are 30–38 MiB gzipped each. Silero VAD is about 1.9 MB. The language identification model is about 3.9 MB. The paragraph model is about 0.7 MB. The WebAssembly build is about 0.9 MB. A loaded model uses about 100–120 MiB of RAM.
+TinyASR model packs are 30–38 MiB gzipped each. Silero VAD is 1,936,861 bytes. The paragraph model is 714,848 bytes. The WebAssembly build is 885,977 bytes. A loaded model uses about 100–120 MiB of RAM.
 
 ### Language selection
 
 TinyASR recognizes one language per session. It does not guess the language. The language picker lists every language code in the pinned manifest. The Host maps the selected code to its model pack. Some packs cover several languages. The same pack serves each of them.
 
-The `auto` option uses TinyASR language identification (`tinylid`). The plugin detects the spoken language, then loads the matching pack. The `auto` option requires the `tinylid` asset. If the asset is missing, the user must choose a language.
+The first version has no `auto` option. Language identification needs the `tinylid` asset. The asset is pinned but not loaded. A later version can add `auto`.
 
 ### Silence detection
 
@@ -115,9 +114,9 @@ The Client measures the microphone RMS level every 100 ms. It tracks two timers:
 The plugin stops recording when both conditions hold:
 
 - Silence time reaches `silenceSeconds`.
-- Speech time reaches `minSpeechSeconds`.
+- Speech time reaches `minRecordingSeconds`.
 
-The plugin also stops when the recording reaches `maxDurationSeconds`. A recording that is too short is discarded. The user can tune the threshold and the silence window. The defaults are a starting point, not a measured optimum.
+The plugin also stops when the recording reaches `maxDurationSeconds`. A recording that is too short is discarded. The defaults are a starting point, not a measured optimum.
 
 ### Sending the transcript
 
@@ -136,21 +135,21 @@ If the draft changed during transcription, insertion fails. The plugin keeps the
 - A browser with Web Audio, `MediaRecorder`, and WebAssembly support.
 - Microphone access over HTTPS or loopback. The operating system must grant microphone permission.
 - About 100–120 MiB of free RAM for one loaded model.
-- Disk space for one model pack, Silero VAD, and optional language identification and paragraph assets.
+- Disk space for one model pack, Silero VAD, and the paragraph asset.
 
 ## Installation
 
-The bundle is not published yet. Build it from this repository, then install it into a DSH profile.
+The bundle is not published. Build it from this repository, then install it into a DSH profile.
 
 1. Build the bundle. Run `pnpm install` and `pnpm build` from this repository.
-2. Install the bundle into a profile. Run `dsh plugin --profile <name> add <absolute-bundle-path>`.
-3. Check the composed configuration. Run `dsh --profile <name> --dump-config`.
-4. Start the Web UI. Run `dsh web` or `dsh --profile <name>`.
-5. Open the Web UI in a browser. The default address is `http://127.0.0.1:3080`.
-6. Enable the plugin in Plugins. The plugin row shows the title from `locale/en.json`.
+2. Pack the bundle. Run `pnpm pack`.
+3. Install the bundle into a profile. Run `dsh plugin --profile <name> add <absolute-bundle-path>`.
+4. Check the composed configuration. Run `dsh --profile <name> --dump-config`.
+5. Start the Web UI. Run `dsh --profile <name> --port <port> --no-open --trusted-host <host:port>`.
+6. Open the Web UI in a browser. The printed URL carries an auth token.
 7. Prepare the model. Open the plugin details and click Download and prepare. The first preparation downloads the selected language pack.
 
-The bundle also installs through the Plugins page. Select Add plugin and choose the bundle directory.
+The profile needs the `@deepseek-ai/dsh-web-app` bundle. A profile that only lists `@deepseek-ai/dsh-base` cannot serve the Web UI.
 
 ## Configuration
 
@@ -161,32 +160,24 @@ Deployment values live in the plugin row in `cordis.patch.yml`. The plugin valid
 ```yaml
 - insert:
     - id: ds-voice-mode
-      name: '@local/ds-voice-mode'
+      name: 'ds-voice-mode'
       config:
-        dataRoot: !!js dshHomePath('ds-voice-mode', 'models')
-        defaultLanguage: 'auto'
-        threads: 1
-        maxDurationSeconds: 120
+        dataRoot: !!js dshHomePath('voice-mode')
 ```
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `providerId` | `tinyasr-local` | Registration id in the voice mode service. |
 | `dataRoot` | required | Absolute directory for verified model assets. |
-| `modelOrigin` | unset | One explicit download origin. It bypasses the origin list. |
-| `modelOrigins` | `["https://huggingface.co", "https://hf-mirror.com"]` | Download origins tried in order. |
-| `defaultLanguage` | `auto` | Language used before the user chooses one. |
-| `threads` | `1` | TinyASR threads. The first implementation uses the single-threaded WebAssembly build. `1` is the only verified value. |
+| `modelOrigins` | `["https://huggingface.co"]` | Download origins tried in order. |
+| `language` | `en` | Saved language hint. Editable through Settings. |
+| `autoSend` | `false` | Submit the draft after a silence-triggered transcription. Editable through Settings. |
+| `silenceSeconds` | `1.5` | Silence window that ends recording. Editable through Settings. |
 | `maxAudioBytes` | `4194304` | Maximum WAV bytes accepted by the Host. |
 | `maxDurationSeconds` | `120` | Maximum recording duration. |
 | `prepareTimeoutMs` | `3600000` | Deadline for model preparation. |
 | `inferenceTimeoutMs` | `120000` | Deadline for one transcription. |
 | `idleTimeoutMs` | `300000` | Idle period before the worker stops. `0` keeps it warm. |
-| `maxPending` | `4` | Maximum accepted running and waiting transcriptions. |
-| `graceMs` | `1000` | Worker termination grace period. |
-| `maxLogBytes` | `65536` | Maximum retained worker diagnostic bytes. |
-| `maxResponseBytes` | `131072` | Maximum transcript response bytes. |
-| `progressIntervalMs` | `100` | Minimum interval between download progress events. |
+| `beam` | `1` | TinyASR beam width. The range is 0–4. |
 
 ### User preferences
 
@@ -194,13 +185,11 @@ User preferences live in the plugin UI. The plugin persists them with the Settin
 
 | Preference | Default | Meaning |
 | --- | --- | --- |
-| `language` | `auto` | The language code sent with each transcription. |
-| `autoSendOnSilence` | `false` | Submit the draft after a silence-triggered transcription. |
-| `silenceSeconds` | `2` | Silence window that ends recording. |
-| `silenceThreshold` | `0.01` | RMS level below which audio counts as silence. |
-| `minSpeechSeconds` | `0.5` | Minimum speech duration before a silence send. |
+| `language` | `en` | The language code sent with each transcription. |
+| `autoSend` | `false` | Submit the draft after a silence-triggered transcription. |
+| `silenceSeconds` | `1.5` | Silence window that ends recording. |
 
-The language picker and the auto-send switch sit beside the microphone button. The silence window and threshold sit in the plugin details. The user can change them without editing configuration files.
+The language picker and the auto-send switch sit beside the microphone button. The user can change them without editing configuration files.
 
 ## Usage
 
@@ -209,19 +198,16 @@ The language picker and the auto-send switch sit beside the microphone button. T
 3. Pick a language in the composer toolbar.
 4. Click the microphone button.
 5. Allow microphone access when the browser asks.
-6. Speak. The waveform shows the measured audio level.
+6. Speak. The level meter shows the measured audio level.
 7. Click Stop, or wait for the silence window.
 8. Review the transcript in the composer draft.
 9. Press Enter to send the draft.
 
 To enable automatic sending:
 
-1. Open the plugin details.
-2. Turn on Auto-send on silence.
-3. Set the silence window in seconds.
-4. Set the silence threshold.
-5. Close the details.
-6. Record speech. The plugin submits the draft after the silence window.
+1. Turn on Auto-send beside the microphone button.
+2. Set the silence window in seconds.
+3. Record speech. The plugin submits the draft after the silence window.
 
 To cancel a recording:
 
@@ -248,8 +234,6 @@ Each action stops the microphone and releases its tracks.
 
 ### Repository layout
 
-The first implementation will use this layout:
-
 ```text
 ds_voice_mode/
 ├── package.json
@@ -257,23 +241,39 @@ ds_voice_mode/
 ├── icon.svg
 ├── locale/
 │   └── en.json
+├── runtime/
+│   └── tinyasr.wasm
 ├── src/
 │   ├── index.ts
 │   ├── config.ts
 │   ├── service.ts
+│   ├── typert.host.ts
+│   ├── typert.remote-client.ts
+│   ├── typert.methods.ts
+│   ├── typert.schemas.ts
 │   ├── runtime/
 │   │   ├── manifest.ts
-│   │   ├── languages.ts
+│   │   ├── verify.ts
+│   │   ├── wav.ts
 │   │   ├── wasm.ts
-│   │   └── worker.ts
+│   │   ├── worker.ts
+│   │   ├── download.ts
+│   │   └── preparation.ts
+│   ├── shared/
+│   │   ├── languages.ts
+│   │   └── types.ts
 │   └── client/
 │       ├── index.ts
+│       ├── mount.ts
 │       ├── VoiceInput.tsx
 │       ├── audio.ts
 │       ├── silence.ts
 │       └── locales.ts
-├── plans/
+├── scripts/
+│   └── build-client.mjs
 ├── tests/
+├── plans/
+├── research/
 └── docs/
 ```
 
@@ -282,40 +282,35 @@ ds_voice_mode/
 The Host plugin provides one service. The Client calls it through a Remote.
 
 ```ts
-export interface VoiceModeCatalog {
-  readonly ready: boolean
-  readonly preparation: VoiceModePreparationState
-  readonly languages: readonly string[]
-  readonly selection: VoiceModeSelection
+export interface VoiceCatalog {
+  readonly provider: VoiceProviderInfo
+  readonly preparation: VoicePreparationState
+  readonly language: string
+  readonly autoSend: boolean
+  readonly silenceSeconds: number
   readonly maxAudioBytes: number
   readonly maxDurationSeconds: number
 }
 
-export interface VoiceModeSelection {
-  readonly language: string
-  readonly autoSendOnSilence: boolean
-  readonly silenceSeconds: number
-  readonly silenceThreshold: number
-  readonly minSpeechSeconds: number
-}
-
-export interface VoiceModeTranscript {
+export interface VoiceTranscript {
   readonly text: string
   readonly audioSeconds: number
   readonly inferenceSeconds: number
 }
 
-export interface VoiceModeController {
-  catalog(): VoiceModeCatalog
-  follow(signal: AbortSignal): AsyncIterable<VoiceModeCatalog>
-  transcribe(request: VoiceModeRequest, signal: AbortSignal): Promise<VoiceModeTranscript>
-  prepare(options?: VoiceModePreparationOptions): void
-  cancelPreparation(): Promise<void>
-  configure(patch: VoiceModeSelectionPatch): Promise<void>
+export interface VoiceTranscriptionRequest {
+  readonly audioBase64: string
+  readonly language: string
+}
+
+export interface VoiceSelectionPatch {
+  readonly language?: string
+  readonly autoSend?: boolean
+  readonly silenceSeconds?: number
 }
 ```
 
-The preparation types describe download progress, readiness, and cancellation. The request type carries base64 WAV and a language code. The patch type carries changed preference fields.
+The Remote namespace is `voice`. The methods are `catalog`, `follow`, `transcribe`, `prepare`, `cancelPreparation`, and `configure`. `follow` is a stream. The other methods are direct calls.
 
 The service owns one TinyASR provider. It does not build a provider registry. A second provider can join later through the same interface.
 
@@ -325,7 +320,7 @@ The Host loads the TinyASR WebAssembly build in a worker thread. The worker prov
 
 The worker calls these TinyASR C API functions:
 
-- `tinyasr_load` or `tinyasr_load_file` loads the model pack and Silero VAD.
+- `tinyasr_load` loads the model pack and Silero VAD from memory.
 - `tinyasr_set_para` loads the optional paragraph model.
 - `tinyasr_file_new` starts one file transcription with one language code.
 - `tinyasr_file_push` feeds PCM float32 chunks.
@@ -351,7 +346,7 @@ The component owns these states:
 
 - `idle`: language picker and microphone button.
 - `requesting`: microphone permission request.
-- `recording`: waveform, Cancel, and Stop.
+- `recording`: level meter, Cancel, and Stop.
 - `transcribing`: status message.
 - `feedback`: error message, retry, Insert, and Discard.
 
@@ -370,15 +365,17 @@ pnpm typecheck
 pnpm pack
 ```
 
+The Host build runs `tsc` first. The compiler emits JavaScript and declarations to `lib/types`. The compiler also transforms the `@Remote` decorators. Then `tsdown` bundles the emitted JavaScript to `lib`. The Client build runs `scripts/build-client.mjs`. It bundles the Client entry to `lib/client.cjs`. The bundle wraps the code in `window.__ModuleLoader__.load`. React and Zod stay external.
+
 Install the packed bundle into a DSH profile:
 
 ```sh
 dsh plugin --profile <name> add ./ds-voice-mode-0.1.0.tgz
 dsh --profile <name> --dump-config
-dsh web
+dsh --profile <name> --port 3081 --no-open --trusted-host 127.0.0.1:3081
 ```
 
-Run the Web client tests with the DSH client test runtime. The tests use a fake Host service. They do not load a real model.
+The Web client tests use a local translate stub. They do not load the DSH client test runtime. They do not load a real model.
 
 ### Formal verification
 
@@ -423,52 +420,6 @@ The plan does not restate the code. It states what the code must do.
 Name the plan file `YYYY-MM-DD-HHMM-<slug>.md` in UTC. Example: `2026-12-30-2315-recording-state-machine.md`. The timestamp records the plan creation time. It marks the task start. The proof report records the completion time.
 
 The plan front matter records `Created` at second precision. Add `Proved` when the proof passes.
-
-For example, name the recording state machine plan `2026-12-30-2315-recording-state-machine.md`. Its content starts like this:
-
-```md
----
-Status: draft
-Created: 2026-12-30T23:15:00Z
----
-
-# Recording state machine
-
-## Behavior
-
-The recording starts when the user clicks the microphone. It stops on Stop, Escape, page hide, session change, or silence.
-
-## Rules
-
-1. The microphone starts only after the user grants access.
-2. Escape stops the recording and releases the microphone.
-3. The silence detector stops the recording after `silenceSeconds` below `silenceThreshold`.
-4. The silence detector requires `minSpeechSeconds` above the threshold.
-5. The recording stops at `maxDurationSeconds`.
-6. A session change cancels the recording.
-7. The plugin releases the microphone on unmount.
-
-## Assumptions
-
-- The browser provides a monotonic clock.
-- The RMS level is measured every 100 ms.
-
-## Out of scope
-
-- Streaming captions.
-- Wake word.
-```
-
-The example is a short project plan. PDD Kit's `create-plan-artifact` shape adds Summary, Entrypoints, Formal Spec or Formal Model, Invariants, Glossary, and Decisions. `pdd-kit tool plan check` expects that shape.
-
-| Task | Plan |
-| --- | --- |
-| Feature | Full plan: rules, state machine, inputs, outputs, errors, cancellation, edge cases. |
-| Bug fix | Short plan: failing rule, expected rule, regression case, proof scope. |
-| Refactor | Characterization plan: existing rules must still hold. |
-| Small pure function | Inline check. No plan file. |
-| Docs-only or cosmetic task | No proof. |
-| Exploratory spike | No plan until the behavior is settled. |
 
 The project is TypeScript, so PDD Kit uses LemmaScript. Run `pdd-kit tool lemmascript install` to install the pinned toolchain. For state machines, the agent can check a TLA+ model and compare it with the implementation through tests. A proof about the model alone does not prove the code.
 
@@ -535,7 +486,7 @@ The plugin does not depend on the experimental speech-to-text packages. Those pa
 
 ## Limitations
 
-- TinyASR recognizes one language per session. It does not guess the language. The `auto` option requires the `tinylid` asset.
+- TinyASR recognizes one language per session. It does not guess the language. The first version has no `auto` option.
 - Inference runs on the CPU. The plugin has no GPU acceleration.
 - A loaded model uses about 100–120 MiB of RAM. The multi-threaded WebAssembly build allows a 1 GiB memory limit.
 - Model packs are 30–38 MiB gzipped each. The plugin downloads one pack at a time.
@@ -545,6 +496,7 @@ The plugin does not depend on the experimental speech-to-text packages. Those pa
 - The plugin targets DSH 0.3.0-rc.4. Newer DSH versions may change the slot or Remote APIs.
 - The plugin does not register with the experimental speech service. Other speech consumers cannot select TinyASR.
 - The plugin does not verify transcription quality. The TinyASR benchmark reports word error rates for its models. The plugin does not add a benchmark.
+- The browser tools use a proxy that blocks loopback. The UI check uses curl for the server response.
 
 ## Model assets and languages
 
@@ -553,10 +505,10 @@ The plugin uses these TinyASR assets:
 | Asset | File | Size | Purpose |
 | --- | --- | --- | --- |
 | Language pack | `models/<pack>.tzf.gz` | 30–38 MiB | INT4 Zipformer ASR weights for one or more languages. |
-| Voice activity detection | `models/silero_vad.onnx.gz` | about 1.9 MB | Silero VAD v5 or v6. |
-| Language identification | `models/tinylid.bin.gz` | about 3.9 MB | Detects the spoken language for `auto`. |
-| Paragraph formatting | `models/tinypar.tpar.gz` | about 0.7 MB | Adds paragraph breaks to long text. |
-| WebAssembly build | `tinyasr.wasm` | about 0.9 MB | The TinyASR C API for Node. |
+| Voice activity detection | `models/silero_vad.onnx.gz` | 1,936,861 bytes | Silero VAD v5 or v6. |
+| Language identification | `models/tinylid.bin.gz` | 3,878,012 bytes | Pinned but not loaded. A later `auto` option needs it. |
+| Paragraph formatting | `models/tinypar.tpar.gz` | 714,848 bytes | Adds paragraph breaks to long text. |
+| WebAssembly build | `runtime/tinyasr.wasm` | 885,977 bytes | The TinyASR C API for Node. |
 
 The model card lists 74 language codes. The pinned manifest maps each code to its pack. Some packs cover several languages. The language picker lists every code in the manifest.
 
@@ -564,14 +516,10 @@ TinyASR and its model files use Apache-2.0. Silero VAD uses MIT. The models were
 
 ## Roadmap
 
-1. Implement the Host service and the WebAssembly worker.
-2. Implement the Client component and the silence detector.
-3. Add the pinned model manifest and download verification.
-4. Add unit tests and Web client tests.
-5. Add localization and the plugin icon.
-6. Add the plugin detail page.
-7. Add the PDD Kit proof check to the build and CI.
-8. Publish the bundle.
+1. Add the `auto` language option with the `tinylid` asset.
+2. Add the plugin detail page.
+3. Add the PDD Kit proof check to the build and CI.
+4. Publish the bundle.
 
 ## License
 

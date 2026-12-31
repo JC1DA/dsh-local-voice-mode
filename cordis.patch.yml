@@ -1,0 +1,5 @@
+- insert:
+    - id: ds-voice-mode
+      name: 'ds-voice-mode'
+      config:
+        dataRoot: !!js dshHomePath('voice-mode')

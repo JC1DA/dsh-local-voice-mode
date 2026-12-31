@@ -6,12 +6,12 @@ This file tells human contributors and AI coding agents how to work in this repo
 
 - **What it is:** A DeepSeek Harness bundle that adds local voice input to the Web UI. It uses TinyASR, a multilingual INT4 Zipformer speech recognition library. The user picks a language, clicks a microphone button, and sends the transcript to the agent. An optional silence window can send the transcript automatically.
 - **Stack:** TypeScript, React, Cordis, Schemastery, Vitest, oxlint, tsdown, pnpm 11.28.5, PDD Kit. The Host runs TinyASR through its WebAssembly build. DSH 0.3.0-rc.4. Node 24.22.3 or newer, or Node 26.13.1 or newer.
-- **Entry points:** `package.json` declares the bundle and its `dsh.bundle.patch`. `cordis.patch.yml` inserts the plugin row. `src/index.ts` is the Host plugin. `src/client/index.ts` is the Client plugin. `locale/en.json` holds the bundle metadata. `icon.svg` is the plugin icon. Install the bundle with `dsh plugin --profile <name> add <bundle-path>`. Run the Web UI with `dsh web`.
+- **Entry points:** `package.json` declares the bundle and its `dsh.bundle.patch`. `cordis.patch.yml` inserts the plugin row. `src/index.ts` is the Host plugin. `src/client/index.ts` is the Client plugin. `locale/en.json` holds the bundle metadata. `icon.svg` is the plugin icon. Install the bundle with `dsh plugin --profile <name> add <bundle-path>`. Run the Web UI with `dsh --profile <name> --port <port> --no-open --trusted-host <host:port>`.
 - **Data:** The plugin reads microphone audio from the browser and TinyASR model assets from the configured download origin. It writes verified model assets under `dataRoot`. It writes user preferences through the Settings service. It inserts transcripts into the composer draft. The host composer sends the draft when the user presses Enter or when auto-send submits it. The plugin never writes recordings to disk and never sends audio to a third-party service.
 
-### Planned layout
+### Repository layout
 
-The repository has no source tree yet. The first implementation will use this layout:
+The first version uses this layout:
 
 ```text
 ds_voice_mode/
@@ -20,23 +20,39 @@ ds_voice_mode/
 ├── icon.svg
 ├── locale/
 │   └── en.json
+├── runtime/
+│   └── tinyasr.wasm
 ├── src/
 │   ├── index.ts
 │   ├── config.ts
 │   ├── service.ts
+│   ├── typert.host.ts
+│   ├── typert.remote-client.ts
+│   ├── typert.methods.ts
+│   ├── typert.schemas.ts
 │   ├── runtime/
 │   │   ├── manifest.ts
-│   │   ├── languages.ts
+│   │   ├── verify.ts
+│   │   ├── wav.ts
 │   │   ├── wasm.ts
-│   │   └── worker.ts
+│   │   ├── worker.ts
+│   │   ├── download.ts
+│   │   └── preparation.ts
+│   ├── shared/
+│   │   ├── languages.ts
+│   │   └── types.ts
 │   └── client/
 │       ├── index.ts
+│       ├── mount.ts
 │       ├── VoiceInput.tsx
 │       ├── audio.ts
 │       ├── silence.ts
 │       └── locales.ts
+├── scripts/
+│   └── build-client.mjs
 ├── plans/
 ├── tests/
+├── research/
 └── docs/
 ```
 
@@ -152,7 +168,7 @@ Simple wins. When in doubt, write the straightforward version.
 
 ## 6. Commands
 
-The repository has no package manifest yet. The `pnpm` commands describe the target package. They are not available until the package exists. PDD Kit 0.0.20 is installed and available as `pdd-kit`.
+Run these commands from this repository. PDD Kit 0.0.20 is installed and available as `pdd-kit`.
 
 - **Install dependencies:** `pnpm install`
 - **Build:** `pnpm build`
@@ -167,8 +183,15 @@ The repository has no package manifest yet. The `pnpm` commands describe the tar
 - **Pack:** `pnpm pack`
 - **Install the bundle:** `dsh plugin --profile <name> add <absolute-bundle-path>`
 - **Show the composed config:** `dsh --profile <name> --dump-config`
-- **Run the Web UI:** `dsh web` or `dsh --profile <name>`
+- **Run the Web UI:** `dsh --profile <name> --port <port> --no-open --trusted-host <host:port>`
 - **Dev server with client HMR:** `pnpm dev:web` from the DSH checkout
+
+### Build pipeline
+
+- The Host build runs `tsc -p tsconfig.host.json`. The compiler emits JavaScript and declarations to `lib/types`. The compiler also transforms the `@Remote` decorators.
+- Then `tsdown` bundles the emitted JavaScript to `lib`. The Typert artifacts and the worker are separate entries.
+- The Client build runs `node scripts/build-client.mjs`. It bundles the Client entry to `lib/client.cjs`. The bundle wraps the code in `window.__ModuleLoader__.load`. React and Zod stay external.
+- The Host type check uses `tsconfig.host-check.json`. The Client type check uses `tsconfig.client.json`.
 
 ## 7. Testing
 

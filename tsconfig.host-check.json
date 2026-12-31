@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.host.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "rewriteRelativeImportExtensions": false,
+    "rootDir": "."
+  },
+  "include": [
+    "src",
+    "tests/audio.spec.ts",
+    "tests/silence.spec.ts",
+    "tests/languages.spec.ts",
+    "tests/manifest.spec.ts",
+    "tests/wav.spec.ts"
+  ]
+}
