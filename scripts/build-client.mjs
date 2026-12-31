@@ -15,7 +15,7 @@ await build({
     alwaysBundle: ['@deepseek-ai/dsh-typert-protocol/remote-info'],
     onlyBundle: false,
   },
-  banner: { js: 'window.__ModuleLoader__.load({ id: "ds-voice-mode", factory: (require) => {' },
+  // tsdown ignores intro. The CJS preamble must sit inside the factory banner.
+  banner: { js: 'window.__ModuleLoader__.load({ id: "ds-voice-mode", factory: (require) => {\nvar module = { exports: {} }; var exports = module.exports;' },
   footer: { js: 'return module.exports; } });' },
-  intro: { js: 'var module = { exports: {} }; var exports = module.exports;' },
 })

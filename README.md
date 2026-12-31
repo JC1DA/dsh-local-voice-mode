@@ -147,7 +147,7 @@ The bundle is not published. Build it from this repository, then install it into
 4. Check the composed configuration. Run `dsh --profile <name> --dump-config`.
 5. Start the Web UI. Run `dsh --profile <name> --port <port> --no-open --trusted-host <host:port>`.
 6. Open the Web UI in a browser. The printed URL carries an auth token.
-7. Prepare the model. Open the plugin details and click Download and prepare. The first preparation downloads the selected language pack.
+7. Prepare the model. Open a session and click Prepare beside the microphone. The first preparation downloads the selected language pack.
 
 The profile needs the `@deepseek-ai/dsh-web-app` bundle. A profile that only lists `@deepseek-ai/dsh-base` cannot serve the Web UI.
 
@@ -194,7 +194,7 @@ The language picker and the auto-send switch sit beside the microphone button. T
 ## Usage
 
 1. Open a session in the Web UI.
-2. Open the plugin details and prepare the model. Wait for the Ready state.
+2. If the composer shows Prepare, click it. Wait for the Ready state.
 3. Pick a language in the composer toolbar.
 4. Click the microphone button.
 5. Allow microphone access when the browser asks.
