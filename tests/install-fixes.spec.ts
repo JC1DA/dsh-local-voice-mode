@@ -50,3 +50,74 @@ describe('README prepare instructions', () => {
     expect(readme).toContain('If the composer shows Prepare, click it')
   })
 })
+
+describe('Client inject list', () => {
+  it('declares remote:voice in the inject export', () => {
+    const source = read('src/client/mount.ts')
+    expect(source).toContain("export const inject = ['remote', 'remote:voice', 'slots', 'locale']")
+    expect(source).not.toContain("export const inject = ['remote', 'slots', 'locale']")
+  })
+
+  it('declares remote:voice in ctx.inject', () => {
+    const source = read('src/client/mount.ts')
+    expect(source).toContain("ctx.inject(['remote', 'remote:voice', 'slots', 'locale']")
+    expect(source).not.toContain("ctx.inject(['remote', 'slots', 'locale']")
+  })
+
+  it('keeps ctx.remote.voice property access', () => {
+    const source = read('src/client/mount.ts')
+    expect(source).toContain('const voice = ctx.remote.voice')
+  })
+
+  it('registers the locale and the composer activity slot', () => {
+    const source = read('src/client/mount.ts')
+    expect(source).toContain('ctx.locale.register(NS, { zh, en })')
+    expect(source).toContain("ctx.slots.inject('conversation.input.activity'")
+    expect(source).toContain("name: 'conversation.input.activity'")
+  })
+})
+
+describe('bundle engine range', () => {
+  it('declares the DSH engine range', () => {
+    const manifest = JSON.parse(read('package.json')) as { engines: { dsh: string } }
+    expect(manifest.engines.dsh).toBe('>=0.4.1-alpha.1 <0.5.0')
+  })
+})
+
+describe('bundle build-time dependencies', () => {
+  it('pins DSH packages to 0.4.1-alpha.1', () => {
+    const manifest = JSON.parse(read('package.json')) as { devDependencies: Record<string, string> }
+    for (const [name, version] of Object.entries(manifest.devDependencies)) {
+      if (name.startsWith('@deepseek-ai/dsh-')) {
+        expect(version).toBe('0.4.1-alpha.1')
+      }
+    }
+    expect(manifest.devDependencies['@deepseek-ai/cordis']).toBe('4.3.1-alpha.1')
+    expect(manifest.devDependencies['@deepseek-ai/schemastery']).toBe('3.21.1-alpha.1')
+  })
+})
+
+describe('README DSH range', () => {
+  it('names the supported range and the unsupported release', () => {
+    const readme = read('README.md')
+    expect(readme).toContain('0.4.1-alpha.1 through 0.4.x')
+    expect(readme).toContain('0.4.1-alpha.1 is verified')
+    expect(readme).toContain('0.3.0-rc.4 is unsupported')
+    expect(readme).not.toContain('The plugin targets DSH 0.3.0-rc.4.')
+  })
+})
+
+describe('Host inject list', () => {
+  it('declares typert and settings', () => {
+    const source = read('src/index.ts')
+    expect(source).toContain("export const inject = ['typert', 'settings']")
+  })
+})
+
+describe('Client entry', () => {
+  it('re-exports the mount inject list and mounts the Remote contribution', () => {
+    const source = read('src/client/index.ts')
+    expect(source).toContain("export { inject } from './mount.ts'")
+    expect(source).toContain('mountVoiceInput(ctx, voiceRemote)')
+  })
+})
