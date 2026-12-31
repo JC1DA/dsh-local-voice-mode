@@ -5,7 +5,7 @@ import { Config, type RawConfig } from './config.ts'
 
 export { Config }
 export type { RawConfig }
-export const inject = ['typert', 'settings']
+export const inject = ['typert']
 export const name = 'ds-voice-mode'
 
 /** Activate the voice mode Host plugin. */

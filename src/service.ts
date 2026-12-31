@@ -36,7 +36,9 @@ declare module '@deepseek-ai/cordis' {
 
 /** Host service that owns preparation, inference, and user preferences. */
 export class VoiceModeService extends TypertRemoteService {
-  static inject = ['typert', 'settings']
+  // The web profile may not mount the legacy Settings service. Voice inference
+  // remains available; preference writes report an actionable Remote error.
+  static inject = ['typert']
   static Config = Config
   private readonly preparation: TinyAsrPreparation
   private readonly entryId: string | undefined
@@ -123,10 +125,15 @@ export class VoiceModeService extends TypertRemoteService {
     if (patch.silenceSeconds !== undefined && (patch.silenceSeconds < 0.5 || patch.silenceSeconds > 10)) {
       throw new RemoteError('voice/invalid-selection', 'silenceSeconds must be between 0.5 and 10', { reason: 'silenceSeconds' })
     }
-    const form = this.ctx.settings.describe().find((namespace) => namespace.ns === this.entryId)
-    if (form === undefined || this.entryId === undefined) {
+    const settings = this.ctx.get('settings')
+    const entryId = this.entryId
+    const form = entryId === undefined
+      ? undefined
+      : settings?.describe().find((namespace) => namespace.ns === entryId)
+    if (form === undefined || settings === undefined) {
       throw new RemoteError('voice/settings-unavailable', 'Voice mode settings are unavailable', { reason: 'settings' })
     }
+    if (entryId === undefined) return
     const section = form.user as Partial<ConfigPatch> | undefined
     const next: Partial<ConfigPatch> = {
       ...section,
@@ -134,7 +141,7 @@ export class VoiceModeService extends TypertRemoteService {
       ...(patch.autoSend === undefined ? {} : { autoSend: patch.autoSend }),
       ...(patch.silenceSeconds === undefined ? {} : { silenceSeconds: patch.silenceSeconds }),
     }
-    await this.ctx.settings.update(this.entryId, next, form.revision)
+    await settings.update(entryId, next, form.revision)
     this.changed()
   }
 

@@ -123,9 +123,15 @@ describe('README DSH range', () => {
 })
 
 describe('Host inject list', () => {
-  it('declares typert and settings', () => {
+  it('requires Typert without requiring the optional Settings service', () => {
     const source = read('src/index.ts')
-    expect(source).toContain("export const inject = ['typert', 'settings']")
+    expect(source).toContain("export const inject = ['typert']")
+  })
+
+  it('checks Settings at preference-write time', () => {
+    const source = read('src/service.ts')
+    expect(source).toContain("const settings = this.ctx.get('settings')")
+    expect(source).toContain("settings.update(entryId, next, form.revision)")
   })
 })
 
