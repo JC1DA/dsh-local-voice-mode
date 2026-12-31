@@ -3,3 +3,8 @@
       name: 'ds-voice-mode'
       config:
         dataRoot: !!js dshHomePath('voice-mode')
+- id: typert-loader
+  config:
+    packages:
+      - '@deepseek-ai/dsh-file-reference'
+      - 'ds-voice-mode'

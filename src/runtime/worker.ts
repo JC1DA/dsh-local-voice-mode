@@ -41,6 +41,8 @@ let models = 0
 let beam = 1
 let disposed = false
 
+const ERROR_BUFFER_BYTES = 512
+
 function post(response: WorkerResponse): void {
   parentPort?.postMessage(response)
 }
@@ -55,14 +57,14 @@ async function initialize(message: InitMessage): Promise<void> {
   memory = await loadShippedWasm()
   const [asrPointer, asrLength] = memory.writeBytes(readFileSync(message.asrPath))
   const [vadPointer, vadLength] = memory.writeBytes(readFileSync(message.vadPath))
-  const [errPointer, errLength] = memory.writeString('')
+  const [errPointer, errLength] = memory.writeBytes(new Uint8Array(ERROR_BUFFER_BYTES))
   try {
     models = memory.exports.tinyasr_load(asrPointer, asrLength, vadPointer, vadLength, errPointer, errLength)
     if (models === 0) throw new Error(`tinyasr_load failed: ${memory.readString(errPointer)}`)
     const [paraPointer, paraLength] = memory.writeBytes(readFileSync(message.paraPath))
     try {
       const result = memory.exports.tinyasr_set_para(models, paraPointer, paraLength, errPointer, errLength)
-      if (result !== 0) throw new Error(`tinyasr_set_para failed: ${memory.readString(errPointer)}`)
+      if (result !== 1) throw new Error(`tinyasr_set_para failed: ${memory.readString(errPointer)}`)
     } finally {
       memory.dealloc(paraPointer, paraLength)
     }

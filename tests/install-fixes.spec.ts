@@ -43,6 +43,14 @@ describe('bundle manifest', () => {
   })
 })
 
+describe('Typert Host loader patch', () => {
+  it('lists the voice bundle as a Host contribution package', () => {
+    const patch = read('cordis.patch.yml')
+    expect(patch).toContain('id: typert-loader')
+    expect(patch).toContain("- 'ds-voice-mode'")
+  })
+})
+
 describe('README prepare instructions', () => {
   it('names the composer Prepare control', () => {
     const readme = read('README.md')
@@ -132,6 +140,30 @@ describe('Host inject list', () => {
     const source = read('src/service.ts')
     expect(source).toContain("const settings = this.ctx.get('settings')")
     expect(source).toContain("settings.update(entryId, next, form.revision)")
+  })
+})
+
+describe('Host entry', () => {
+  it('exports VoiceModeService as the default entry without nesting it in a child plugin', () => {
+    const source = read('src/index.ts')
+    expect(source).toContain('export default VoiceModeService')
+    expect(source).not.toContain('ctx.plugin(VoiceModeService, config)')
+  })
+})
+
+describe('TinyASR worker', () => {
+  it('treats tinyasr_set_para return code 1 as success', () => {
+    const source = read('src/runtime/worker.ts')
+    expect(source).toContain('if (result !== 1) throw new Error(`tinyasr_set_para failed: ${memory.readString(errPointer)}`)')
+    expect(source).toContain('const ERROR_BUFFER_BYTES = 512')
+  })
+})
+
+describe('TinyASR model cache', () => {
+  it('qualifies cache paths with the pinned asset hash', () => {
+    const source = read('src/runtime/preparation.ts')
+    expect(source).toContain('return join(modelDir, `${asset.name}.${asset.sha256}`)')
+    expect(source).toContain('const path = cachePathForAsset(modelDir, asset)')
   })
 })
 

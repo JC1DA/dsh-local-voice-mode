@@ -16,6 +16,24 @@ describe('manifest', () => {
     expect(DOWNLOAD_ASSETS.length).toBe(40)
   })
 
+  it('pins the current TinyASR language identification asset served by Hugging Face', () => {
+    expect(SHARED_ASSETS[1]).toMatchObject({
+      name: 'tinylid.bin',
+      bytes: 3877996,
+      sha256: '40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876',
+      uncompressedBytes: 4443098,
+    })
+  })
+
+  it('pins the current TinyASR paragraph asset served by Hugging Face', () => {
+    expect(SHARED_ASSETS[2]).toMatchObject({
+      name: 'tinypar.tpar',
+      bytes: 714826,
+      sha256: 'cc84c450dd4e4fd84932e09f1e4154cced22ce2026a2e949d26ceeca072a4d50',
+      uncompressedBytes: 809036,
+    })
+  })
+
   it('verifies the shipped WASM against its pinned size and hash', () => {
     expect(() => verifyAssetBytes(wasmBytes, WASM_ASSET)).not.toThrow()
     expect(() => verifyAssetBytes(wasmBytes.subarray(0, wasmBytes.length - 1), WASM_ASSET)).toThrow(AssetVerificationError)

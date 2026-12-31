@@ -68,8 +68,8 @@ export const PACK_ASSETS = {
 
 export const SHARED_ASSETS = [
   { name: 'silero_vad.onnx', path: 'models/silero_vad.onnx.gz', bytes: 1936861, sha256: '4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13', uncompressedBytes: 2204103 },
-  { name: 'tinylid.bin', path: 'models/tinylid.bin.gz', bytes: 3878012, sha256: '3c5a84e8ef21c8245f07a9fe1f3ea2c0bf1366b2a2db7ecc26668d491ecf8e79', uncompressedBytes: 4443098 },
-  { name: 'tinypar.tpar', path: 'models/tinypar.tpar.gz', bytes: 714848, sha256: 'e8b35212b43fd673de7fd86ced813fe44a2b126132a52b1c394d227e04917f4c', uncompressedBytes: 809036 },
+  { name: 'tinylid.bin', path: 'models/tinylid.bin.gz', bytes: 3877996, sha256: '40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876', uncompressedBytes: 4443098 },
+  { name: 'tinypar.tpar', path: 'models/tinypar.tpar.gz', bytes: 714826, sha256: 'cc84c450dd4e4fd84932e09f1e4154cced22ce2026a2e949d26ceeca072a4d50', uncompressedBytes: 809036 },
 ] as const
 
 export const WASM_ASSET = { name: 'tinyasr.wasm', path: 'runtime/tinyasr.wasm', bytes: 885977, sha256: 'feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7', uncompressedBytes: 885977 } as const

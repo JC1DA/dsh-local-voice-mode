@@ -1,5 +1,4 @@
 /** Host plugin entry for voice mode. */
-import { Context } from '@deepseek-ai/cordis'
 import { VoiceModeService } from './service.ts'
 import { Config, type RawConfig } from './config.ts'
 
@@ -8,7 +7,5 @@ export type { RawConfig }
 export const inject = ['typert']
 export const name = 'ds-voice-mode'
 
-/** Activate the voice mode Host plugin. */
-export function apply(ctx: Context, config: Partial<RawConfig>): void {
-  ctx.plugin(VoiceModeService, config)
-}
+/** The Host Loader constructs this service in the Gateway's owning Context. */
+export default VoiceModeService

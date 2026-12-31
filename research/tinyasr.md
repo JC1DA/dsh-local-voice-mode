@@ -37,8 +37,8 @@ The Hugging Face repository stores the assets under `models/`. The plugin downlo
 | Asset | File | Compressed size | Compressed SHA-256 | Uncompressed size |
 | --- | --- | --- | --- | --- |
 | Silero VAD | `models/silero_vad.onnx.gz` | 1,936,861 bytes | `4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13` | 2,204,103 bytes |
-| Language identification | `models/tinylid.bin.gz` | 3,878,012 bytes | `3c5a84e8ef21c8245f07a9fe1f3ea2c0bf1366b2a2db7ecc26668d491ecf8e79` | 4,443,098 bytes |
-| Paragraph formatting | `models/tinypar.tpar.gz` | 714,848 bytes | `e8b35212b43fd673de7fd86ced813fe44a2b126132a52b1c394d227e04917f4c` | 809,036 bytes |
+| Language identification | `models/tinylid.bin.gz` | 3,877,996 bytes | `40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876` | 4,443,098 bytes |
+| Paragraph formatting | `models/tinypar.tpar.gz` | 714,826 bytes | `cc84c450dd4e4fd84932e09f1e4154cced22ce2026a2e949d26ceeca072a4d50` | 809,036 bytes |
 | Language packs | `models/<pack>.tzf.gz` | 30–38 MiB | Pinned per pack | Pinned per pack |
 
 The plugin pins 37 language packs. The full pack table is in `src/runtime/manifest.ts`. The plugin downloads the selected pack and the shared assets. The plugin never downloads all packs.

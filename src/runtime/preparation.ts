@@ -20,6 +20,11 @@ function findPackageRoot(startUrl: string): string {
   return current
 }
 
+/** Keep one cache file for each verified compressed asset pin. */
+function cachePathForAsset(modelDir: string, asset: AssetEntry): string {
+  return join(modelDir, `${asset.name}.${asset.sha256}`)
+}
+
 interface InitMessage {
   readonly type: 'init'
   readonly asrPath: string
@@ -121,7 +126,7 @@ export class TinyAsrPreparation extends EventEmitter {
     this.update({ phase: 'checking', resource: pack })
     for (const asset of assets) {
       signal.throwIfAborted()
-      const path = join(modelDir, asset.name)
+      const path = cachePathForAsset(modelDir, asset)
       this.update({ phase: 'downloading', resource: asset.name, completedBytes: 0, totalBytes: asset.bytes })
       await downloadAsset(this.origin, asset, path, signal, (progress: DownloadProgress) => {
         this.update({ phase: 'downloading', resource: progress.resource, completedBytes: progress.completedBytes, totalBytes: progress.totalBytes })
@@ -129,7 +134,11 @@ export class TinyAsrPreparation extends EventEmitter {
       this.update({ phase: 'verifying', resource: asset.name })
     }
     this.update({ phase: 'loading', resource: pack })
-    await this.startWorker(join(modelDir, PACK_ASSETS[pack]!.name), join(modelDir, SHARED_ASSETS[0]!.name), join(modelDir, SHARED_ASSETS[2]!.name))
+    await this.startWorker(
+      cachePathForAsset(modelDir, PACK_ASSETS[pack]!),
+      cachePathForAsset(modelDir, SHARED_ASSETS[0]!),
+      cachePathForAsset(modelDir, SHARED_ASSETS[2]!),
+    )
     this.preparedPack = pack
     this.update({ phase: 'ready', resource: pack })
   }

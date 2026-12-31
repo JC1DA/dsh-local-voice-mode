@@ -96,7 +96,7 @@ The Host prepares one TinyASR model pack at a time. Preparation has these steps:
 
 The plugin never downloads all language packs. It downloads the pack that the user selects. Verified files remain in the cache. The next session reuses them.
 
-TinyASR model packs are 30–38 MiB gzipped each. Silero VAD is 1,936,861 bytes. The paragraph model is 714,848 bytes. The WebAssembly build is 885,977 bytes. A loaded model uses about 100–120 MiB of RAM.
+TinyASR model packs are 30–38 MiB gzipped each. Silero VAD is 1,936,861 bytes. The paragraph model is 714,826 bytes. The WebAssembly build is 885,977 bytes. A loaded model uses about 100–120 MiB of RAM.
 
 ### Language selection
 
@@ -509,8 +509,8 @@ The plugin uses these TinyASR assets:
 | --- | --- | --- | --- |
 | Language pack | `models/<pack>.tzf.gz` | 30–38 MiB | INT4 Zipformer ASR weights for one or more languages. |
 | Voice activity detection | `models/silero_vad.onnx.gz` | 1,936,861 bytes | Silero VAD v5 or v6. |
-| Language identification | `models/tinylid.bin.gz` | 3,878,012 bytes | Pinned but not loaded. A later `auto` option needs it. |
-| Paragraph formatting | `models/tinypar.tpar.gz` | 714,848 bytes | Adds paragraph breaks to long text. |
+| Language identification | `models/tinylid.bin.gz` | 3,877,996 bytes | Pinned but not loaded. A later `auto` option needs it. |
+| Paragraph formatting | `models/tinypar.tpar.gz` | 714,826 bytes | Adds paragraph breaks to long text. |
 | WebAssembly build | `runtime/tinyasr.wasm` | 885,977 bytes | The TinyASR C API for Node. |
 
 The model card lists 74 language codes. The pinned manifest maps each code to its pack. Some packs cover several languages. The language picker lists every code in the manifest.
