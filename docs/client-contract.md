@@ -4,7 +4,7 @@ This file documents the Client plugin boundary. The code is the authority. This 
 
 ## Plugin entry
 
-`src/client/index.ts` exports `inject` and `apply`. The `inject` list is `remote`, `slots`, and `locale`. The `apply` function mounts the Remote contribution and returns a disposer. The disposer unmounts the slot and the Remote.
+`src/client/index.ts` exports `inject` and `apply`. The outer `inject` list is `remote`, `slots`, and `locale`. The plugin mounts its own Remote namespace. The outer list must not wait for `remote:voice`. The `apply` function mounts the Remote contribution. The inner `ctx.inject` list adds `remote:voice` after the mount. The `apply` function returns a disposer. The disposer unmounts the slot and the Remote.
 
 `src/client/mount.ts` mounts the Remote contribution with `ctx.remote.$mount`. The mount registers the locale dictionaries. The mount registers the `conversation.input.activity` slot. The slot registration injects the `voice` Remote namespace.
 

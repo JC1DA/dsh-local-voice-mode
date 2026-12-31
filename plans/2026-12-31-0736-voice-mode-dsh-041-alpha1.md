@@ -11,7 +11,7 @@ Created: 2026-12-31T07:36:34Z
 
 - **What it does:** makes the installed bundle load on DSH 0.4.1-alpha.1 and register the composer voice control.
 - **Entrypoints:**
-  - `dsh plugin add` → `ds-voice-mode` bundle: The plugin manager installs the tarball and activates the Host row and Client slot on DSH 0.4.1-alpha.1.
+  - `dsh plugin --profile <name> add` → `ds-voice-mode` bundle: The plugin manager installs the tarball and activates the Host row and Client slot on DSH 0.4.1-alpha.1.
 
 [Plan](2026-12-31-0736-voice-mode-dsh-041-alpha1.md) · [Research](../research/2026-12-31-0736-voice-mode-dsh-041-alpha1.md) · [Proof strategy](../research/2026-12-31-0736-voice-mode-dsh-041-alpha1.md#proof-strategy)
 
@@ -39,16 +39,16 @@ Security boundaries: unchanged. The plugin keeps audio on the Host machine. The 
 
 ## Decisions
 
-- **Associated service key:** DSH 0.4.1-alpha.1 resolves associated child services with `:` instead of `.`. The old inject list `['remote', 'slots', 'locale']` misses `remote:voice`. **Answer:** add `'remote:voice'` to `export const inject` and to the `ctx.inject()` call. Keep `ctx.remote.voice` property access dotted.
+- **Associated service key:** DSH 0.4.1-alpha.1 resolves associated child services with `:` instead of `.`. The plugin mounts its own Remote namespace. The outer inject list must not wait for `remote:voice`. **Answer:** keep `export const inject` as `['remote', 'slots', 'locale']`. Add `'remote:voice'` only to the inner `ctx.inject()` call after `ctx.remote.$mount`. Keep `ctx.remote.voice` property access dotted.
 - **Engine range:** the old range `>=0.3.0-rc.4 <0.4.0` rejects `0.4.1-alpha.1`. **Answer:** set the range to `>=0.4.1-alpha.1 <0.5.0`.
 - **Cordis compatibility:** DSH `0.3.0-rc.4` uses Cordis `4.2.1` with `remote.voice`. DSH `0.4.1-alpha.1` uses Cordis `4.3.1-alpha.1` with `remote:voice`. **Answer:** use `remote:voice` and drop `0.3.0-rc.4` support.
 - **Build-time dependencies:** the devDependencies pin DSH packages at `0.3.0-rc.4`. **Answer:** pin the DSH packages to `0.4.1-alpha.1`, Cordis to `4.3.1-alpha.1`, and Schemastery to `3.21.1-alpha.1` for typecheck and build. The engine range accepts `0.4.1-alpha.1` and `0.4.x`.
-- **README:** the Requirements and Limitations sections name `0.3.0-rc.4` only. **Answer:** name `0.4.1-alpha.1` through `0.4.x`, state that `0.4.1-alpha.1` is verified, and state that `0.3.0-rc.4` is unsupported.
+- **README:** the Requirements and Limitations sections name `0.3.0-rc.4` only. **Answer:** name `0.4.1-alpha.1` through stable `0.4.x`, state that `0.4.1-alpha.1` is verified, and state that `0.3.0-rc.4` is unsupported.
 - **Regression tests:** the existing tests do not check the inject list or the engine range. **Answer:** extend `tests/install-fixes.spec.ts` with scenarios for both.
 
 # Entrypoints
 
-## 1. `dsh plugin add` → `ds-voice-mode` bundle
+## 1. `dsh plugin --profile <name> add` → `ds-voice-mode` bundle
 
 - **Description:** The plugin manager installs the tarball and activates the Host row and Client slot on DSH 0.4.1-alpha.1.
 
@@ -70,16 +70,18 @@ Not written yet.
 
 ### Invariants
 
-<details><summary>The Client inject list declares the associated Remote service remote:voice.</summary>
+<details><summary>The Client outer inject list omits remote:voice because the plugin mounts its own namespace.</summary>
 
 ```mermaid
 flowchart LR
-    C[Client entry] -->|export const inject| I[Inject list]
-    I -->|remote:voice| R[ctx.remote.voice]
-    R -->|slot inject| S[conversation.input.activity]
+    C[Client entry] -->|export const inject| I[Outer inject list]
+    I -->|remote, slots, locale| M[ctx.remote.$mount]
+    M -->|registers| R[remote:voice]
+    R -->|inner ctx.inject| V[ctx.remote.voice]
+    V -->|slot inject| S[conversation.input.activity]
 ```
 
-**Caption:** The Client entry exports an inject list. The list contains `remote:voice`. Cordis resolves `ctx.remote.voice`. The slot receives the voice Remote.
+**Caption:** The Client entry exports an outer inject list. The outer list contains `remote`, `slots`, and `locale`. The list omits `remote:voice`. The plugin mounts its own Remote namespace. The inner `ctx.inject` list waits for `remote:voice` after the mount. Cordis resolves `ctx.remote.voice`. The slot receives the voice Remote.
 
 **Formal spec**
 
@@ -87,18 +89,29 @@ Not written yet.
 
 **Tests**
 
-<details><summary>Scenario: declares remote:voice in the Client inject list</summary>
+<details><summary>Scenario: omits remote:voice from the outer inject list</summary>
 
 ```gherkin
 @unit @planned @install-fixes.spec.ts
-Scenario: declares remote:voice in the Client inject list
+Scenario: omits remote:voice from the outer inject list
   Given the Client mount source
   When  the inject export is read
-  Then  it contains 'remote'
-  And   it contains 'remote:voice'
-  And   it contains 'slots'
-  And   it contains 'locale'
+  Then  it equals ['remote', 'slots', 'locale']
+  And   it does not contain 'remote:voice'
   And   it does not contain 'remote.voice'
+```
+
+</details>
+
+<details><summary>Scenario: mounts the Remote contribution before the inner inject</summary>
+
+```gherkin
+@unit @planned @install-fixes.spec.ts
+Scenario: mounts the Remote contribution before the inner inject
+  Given the Client mount source
+  When  the ctx.remote.$mount call is located
+  And   the inner ctx.inject call is located
+  Then  the $mount call appears before the ctx.inject call
 ```
 
 </details>
@@ -139,7 +152,7 @@ Scenario: declares remote:voice in ctx.inject
 
 </details>
 
-<details><summary>The manifest engine range accepts DSH 0.4.1-alpha.1.</summary>
+<details><summary>The manifest engine range declares the target DSH range.</summary>
 
 ```mermaid
 flowchart LR
@@ -157,11 +170,11 @@ Not written yet.
 
 **Tests**
 
-<details><summary>Scenario: declares an engine range that accepts 0.4.1-alpha.1</summary>
+<details><summary>Scenario: declares the DSH engine range</summary>
 
 ```gherkin
 @unit @planned @install-fixes.spec.ts
-Scenario: declares an engine range that accepts 0.4.1-alpha.1
+Scenario: declares the DSH engine range
   Given the bundle manifest
   When  engines.dsh is read
   Then  it equals '>=0.4.1-alpha.1 <0.5.0'
@@ -208,13 +221,13 @@ Scenario: pins DSH build-time dependencies to 0.4.1-alpha.1
 
 ```mermaid
 flowchart LR
-    R[README] -->|Requirements| A[0.4.1-alpha.1 through 0.4.x]
+    R[README] -->|Requirements| A[0.4.1-alpha.1 through stable 0.4.x]
     R -->|Limitations| B[0.4.1-alpha.1 verified and 0.3.0-rc.4 unsupported]
     A -->|user| U[Installer]
     B -->|user| U
 ```
 
-**Caption:** The README Requirements section names `0.4.1-alpha.1` through `0.4.x`. The Limitations section states that `0.4.1-alpha.1` is verified and `0.3.0-rc.4` is unsupported. The installer reads both.
+**Caption:** The README Requirements section names `0.4.1-alpha.1` through stable `0.4.x`. The Limitations section states that `0.4.1-alpha.1` is verified and `0.3.0-rc.4` is unsupported. The installer reads both.
 
 **Formal spec**
 
@@ -308,7 +321,7 @@ A description of the code's behaviour in a modelling language, checked in place 
 The DSH runtime installs the bundle, resolves the Host row, and loads the Client bundle with a `?rev=` query. The checks assume this runtime works. → [`packages/boot/plugin-manager/src/index.ts`](https://github.com/deepseek-ai/deepseek-harness/blob/c66d0951286d8351e85186dc50d660ae2703ba4c/packages/boot/plugin-manager/src/index.ts#L1-L40)
 
 **Cordis associated service resolution** *(assumed)*:
-Cordis resolves `remote:voice` when the Client inject list declares it. The checks assume this resolution works. → [`vendor/cordis/src/registry.ts`](https://github.com/deepseek-ai/deepseek-harness/blob/c66d0951286d8351e85186dc50d660ae2703ba4c/vendor/cordis/src/registry.ts#L326-L357)
+Cordis resolves `remote:voice` when the inner Client inject list declares it after the mount. The checks assume this resolution works. → [`vendor/cordis/src/registry.ts`](https://github.com/deepseek-ai/deepseek-harness/blob/c66d0951286d8351e85186dc50d660ae2703ba4c/vendor/cordis/src/registry.ts#L326-L357)
 
 **DSH Remote bridge** *(assumed)*:
 The DSH Remote bridge exposes `ctx.remote.voice` after the Host row activates. The checks assume this bridge works. → [`packages/api/remotes/src/client/index.ts`](https://github.com/deepseek-ai/deepseek-harness/blob/c66d0951286d8351e85186dc50d660ae2703ba4c/packages/api/remotes/src/client/index.ts#L224-L224)

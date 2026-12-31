@@ -4,7 +4,7 @@ This file documents the build pipeline and the package boundary. The code is the
 
 ## Package
 
-The package name is `ds-voice-mode`. The version is `0.1.0`. The package is private. The package type is `module`. The package engines are Node `^24.22.3 || >=26.13.1` and DSH `>=0.3.0-rc.4 <0.4.0`.
+The package name is `ds-voice-mode`. The version is `0.1.0`. The package is private. The package type is `module`. The package engines are Node `^24.22.3 || >=26.13.1` and DSH `>=0.4.1-alpha.1 <0.5.0`.
 
 The package exports:
 

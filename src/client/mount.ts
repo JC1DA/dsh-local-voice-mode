@@ -25,16 +25,17 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   }
 }
 
-/** Client dependencies the module loader waits for. */
-export const inject = ['remote', 'remote:voice', 'slots', 'locale']
+/** Client dependencies the module loader waits for. The plugin mounts its own Remote namespace, so the outer list must not wait for `remote:voice`. */
+export const inject = ['remote', 'slots', 'locale']
 
 /** Mount the Remote contribution, locale, and composer slot. */
 export async function mountVoiceInput(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const disposeRemote = await ctx.remote.$mount(contribution)
-  const ui = ctx.inject(['remote', 'remote:voice', 'slots', 'locale'], () => {
-    ctx.effect(() => ctx.locale.register(NS, { zh, en }))
-    const voice = ctx.remote.voice
-    ctx.slots.inject('conversation.input.activity', () => ctx.slots.register({
+  // `$mount` registered `remote:voice`; the inner list waits for it after the mount.
+  const ui = ctx.inject(['remote', 'remote:voice', 'slots', 'locale'], (scope: Context) => {
+    scope.effect(() => scope.locale.register(NS, { zh, en }))
+    const voice = scope.remote.voice
+    scope.slots.inject('conversation.input.activity', () => scope.slots.register({
       name: 'conversation.input.activity',
       locale: NS,
       inject: () => ({ voice }),

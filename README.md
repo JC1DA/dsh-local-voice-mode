@@ -129,7 +129,7 @@ If the draft changed during transcription, insertion fails. The plugin keeps the
 
 ## Requirements
 
-- DeepSeek Harness 0.4.1-alpha.1 through 0.4.x. The bundle declares its range in `engines.dsh`.
+- DeepSeek Harness 0.4.1-alpha.1 through stable 0.4.x. The bundle declares its range in `engines.dsh`.
 - Node 24.22.3 or newer, or Node 26.13.1 or newer.
 - pnpm 11.28.5 for development.
 - A browser with Web Audio, `MediaRecorder`, and WebAssembly support.
@@ -493,7 +493,7 @@ The plugin does not depend on the experimental speech-to-text packages. Those pa
 - The plugin transcribes after recording ends. It does not show streaming captions.
 - The plugin has no wake word, speech synthesis, or cloud fallback.
 - Browser microphone access requires HTTPS or loopback.
-- The plugin targets DSH 0.4.1-alpha.1 through 0.4.x. DSH 0.3.0-rc.4 is unsupported.
+- The plugin targets DSH 0.4.1-alpha.1 through stable 0.4.x. DSH 0.3.0-rc.4 is unsupported.
 - DSH 0.4.1-alpha.1 is verified through build, test, typecheck, lint, and pack. The browser UI remains unverified locally.
 - DSH 0.3.0-rc.4 uses the old `remote.voice` service key. The plugin uses the new `remote:voice` key.
 - Newer DSH versions may change the slot or Remote APIs.

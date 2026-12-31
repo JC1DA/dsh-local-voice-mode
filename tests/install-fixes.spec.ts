@@ -52,13 +52,22 @@ describe('README prepare instructions', () => {
 })
 
 describe('Client inject list', () => {
-  it('declares remote:voice in the inject export', () => {
+  it('omits remote:voice from the outer inject export because the plugin mounts its own namespace', () => {
     const source = read('src/client/mount.ts')
-    expect(source).toContain("export const inject = ['remote', 'remote:voice', 'slots', 'locale']")
-    expect(source).not.toContain("export const inject = ['remote', 'slots', 'locale']")
+    expect(source).toContain("export const inject = ['remote', 'slots', 'locale']")
+    expect(source).not.toContain("export const inject = ['remote', 'remote:voice', 'slots', 'locale']")
   })
 
-  it('declares remote:voice in ctx.inject', () => {
+  it('mounts the Remote contribution before the inner ctx.inject call', () => {
+    const source = read('src/client/mount.ts')
+    const mountIndex = source.indexOf('ctx.remote.$mount(contribution)')
+    const injectIndex = source.indexOf("ctx.inject(['remote', 'remote:voice', 'slots', 'locale']")
+    expect(mountIndex).toBeGreaterThanOrEqual(0)
+    expect(injectIndex).toBeGreaterThanOrEqual(0)
+    expect(mountIndex).toBeLessThan(injectIndex)
+  })
+
+  it('declares remote:voice in the inner ctx.inject call', () => {
     const source = read('src/client/mount.ts')
     expect(source).toContain("ctx.inject(['remote', 'remote:voice', 'slots', 'locale']")
     expect(source).not.toContain("ctx.inject(['remote', 'slots', 'locale']")
@@ -66,13 +75,19 @@ describe('Client inject list', () => {
 
   it('keeps ctx.remote.voice property access', () => {
     const source = read('src/client/mount.ts')
-    expect(source).toContain('const voice = ctx.remote.voice')
+    expect(source).toContain('const voice = scope.remote.voice')
+  })
+
+  it('uses the injected scope inside the inner callback', () => {
+    const source = read('src/client/mount.ts')
+    expect(source).toContain("(scope: Context) => {")
+    expect(source).not.toContain('const voice = ctx.remote.voice')
   })
 
   it('registers the locale and the composer activity slot', () => {
     const source = read('src/client/mount.ts')
-    expect(source).toContain('ctx.locale.register(NS, { zh, en })')
-    expect(source).toContain("ctx.slots.inject('conversation.input.activity'")
+    expect(source).toContain('scope.locale.register(NS, { zh, en })')
+    expect(source).toContain("scope.slots.inject('conversation.input.activity'")
     expect(source).toContain("name: 'conversation.input.activity'")
   })
 })
@@ -100,7 +115,7 @@ describe('bundle build-time dependencies', () => {
 describe('README DSH range', () => {
   it('names the supported range and the unsupported release', () => {
     const readme = read('README.md')
-    expect(readme).toContain('0.4.1-alpha.1 through 0.4.x')
+    expect(readme).toContain('0.4.1-alpha.1 through stable 0.4.x')
     expect(readme).toContain('0.4.1-alpha.1 is verified')
     expect(readme).toContain('0.3.0-rc.4 is unsupported')
     expect(readme).not.toContain('The plugin targets DSH 0.3.0-rc.4.')
