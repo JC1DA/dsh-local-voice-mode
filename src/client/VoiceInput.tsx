@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { InputActions } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { SessionStandardProps, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { GlobalStandardProps, SessionStandardProps, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteResult, RemoteStreamHandle } from '@deepseek-ai/dsh-typert-protocol'
 import type {
   VoiceCatalog,
@@ -13,7 +13,8 @@ import type {
   VoiceTranscript,
   VoiceTranscriptionRequest,
 } from '../shared/types.ts'
-import { LANGUAGES } from '../shared/languages.ts'
+import { VoiceSettings } from './VoiceSettings.tsx'
+import { voiceStyles } from './voice-styles.ts'
 import { Recording, RecordingError } from './audio.ts'
 import { LiveDictation } from './live-dictation.ts'
 import { SilenceDetector, DEFAULT_SILENCE_OPTIONS } from './silence.ts'
@@ -35,6 +36,7 @@ export interface VoiceInputProps {
   readonly sessionId: SessionId
   readonly inputActions: InputActions
   readonly useInput: SessionStandardProps['useInput']
+  readonly useDocumentPortal: GlobalStandardProps['useDocumentPortal']
   readonly locked: boolean
   readonly onActiveChange: (active: boolean) => void
   readonly t: TranslateNS<typeof NS>
@@ -60,7 +62,7 @@ interface PendingSend {
 const TIMER_INTERVAL_MS = 100
 
 /** Render the language picker and microphone button, or the active recording state. */
-export function VoiceInput({ sessionId, inputActions, useInput, locked, onActiveChange, t, voice, createRecording }: VoiceInputProps): React.JSX.Element {
+export function VoiceInput({ sessionId, inputActions, useInput, useDocumentPortal, locked, onActiveChange, t, voice, createRecording }: VoiceInputProps): React.JSX.Element {
   const [phase, setPhase] = useState<VoicePhase>('idle')
   const [language, setLanguage] = useState('en')
   const [autoSend, setAutoSend] = useState(false)
@@ -278,23 +280,26 @@ export function VoiceInput({ sessionId, inputActions, useInput, locked, onActive
 
   if (phase === 'idle') {
     return (
-      <div style={styles.row}>
-        <select aria-label={t('language')} value={language} onChange={(event) => changeLanguage(event.target.value)} style={styles.select}>
-          {LANGUAGES.map((entry) => <option key={entry.code} value={entry.code}>{entry.name}</option>)}
-        </select>
-        <label style={styles.checkbox}>
-          <input type="checkbox" checked={autoSend} onChange={(event) => changeAutoSend(event.target.checked)} />
-          {t('autoSend')}
-        </label>
-        <button type="button" aria-label={t('start')} disabled={locked} onClick={() => void startRecording()} style={styles.button}>
+      <div className="ds-voice-toolbar">
+        <style>{voiceStyles}</style>
+        <VoiceSettings
+          key={sessionId}
+          useDocumentPortal={useDocumentPortal}
+          t={t}
+          language={language}
+          autoSend={autoSend}
+          onLanguageChange={changeLanguage}
+          onAutoSendChange={changeAutoSend}
+        />
+        <button type="button" className="ds-voice-mic" aria-label={t('start')} title={t('start')} disabled={locked} onClick={() => void startRecording()}>
           <MicrophoneIcon />
         </button>
-        <span style={styles.preparation} title={preparation?.message ?? preparationLabel}>
+        <span className="ds-voice-preparation" data-phase={preparation?.phase} title={preparation?.message ?? preparationLabel}>
           {preparationLabel}
           {preparationProgress !== undefined ? ` ${preparationProgress}` : ''}
-          {preparation?.phase === 'unprepared' ? <button type="button" onClick={prepare} style={styles.link}>{t('prepare')}</button> : null}
-          {preparation?.phase === 'failed' || preparation?.phase === 'cancelled' ? <button type="button" onClick={prepare} style={styles.link}>{t('retry')}</button> : null}
-          {preparation?.phase === 'checking' || preparation?.phase === 'downloading' || preparation?.phase === 'verifying' || preparation?.phase === 'loading' ? <button type="button" onClick={cancelPreparation} style={styles.link}>{t('cancelPreparation')}</button> : null}
+          {preparation?.phase === 'unprepared' ? <button type="button" onClick={prepare}>{t('prepare')}</button> : null}
+          {preparation?.phase === 'failed' || preparation?.phase === 'cancelled' ? <button type="button" onClick={prepare}>{t('retry')}</button> : null}
+          {preparation?.phase === 'checking' || preparation?.phase === 'downloading' || preparation?.phase === 'verifying' || preparation?.phase === 'loading' ? <button type="button" onClick={cancelPreparation}>{t('cancelPreparation')}</button> : null}
         </span>
       </div>
     )
@@ -380,11 +385,7 @@ function SpinnerIcon(): React.JSX.Element {
 
 const styles: Record<string, React.CSSProperties> = {
   row: { display: 'flex', alignItems: 'center', gap: '6px', padding: '2px 4px' },
-  select: { fontSize: '12px', maxWidth: '120px' },
-  checkbox: { display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px' },
   button: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '28px', height: '28px', padding: '0', border: '1px solid #d0d7de', borderRadius: '6px', background: '#f6f8fa', color: '#1f2328', cursor: 'pointer' },
-  link: { border: 'none', background: 'none', color: '#0969da', cursor: 'pointer', fontSize: '12px', padding: '0 2px' },
-  preparation: { display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px', color: '#57606a' },
   meter: { width: '64px', height: '6px', background: '#eaeef2', borderRadius: '3px', overflow: 'hidden' },
   meterFill: { height: '100%', background: '#1f883d', transition: 'width 100ms linear' },
 }

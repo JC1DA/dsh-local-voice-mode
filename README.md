@@ -4,7 +4,7 @@ A DeepSeek Harness bundle that adds on-device voice input to the Web UI. It uses
 
 ## Status
 
-The first version is implemented. The package builds, packs, and installs into a DSH profile. The Host plugin composes into the profile tree. The Client bundle loads through the DSH module loader. Unit tests pass. The browser UI check is limited: the browser tools use a proxy that blocks loopback. The server response was checked with curl.
+The first version is implemented. The package builds, packs, and installs into a DSH profile. The Host plugin composes into the profile tree. The Client bundle loads through the DSH module loader. Unit tests pass. The browser check covers the voice settings menu in the DSH web profile.
 
 ## Terms
 
@@ -31,7 +31,7 @@ The first version is implemented. The package builds, packs, and installs into a
 - **Language choice.** The user selects one language from the TinyASR language list. The choice persists between sessions.
 - **Live transcription.** The button sits in the composer toolbar. The composer shows words while the user speaks. TinyASR can correct these words in place.
 - **Enter to send.** The transcript enters the composer draft. The host composer sends the draft when the user presses Enter.
-- **Silence auto-send.** Turn on **Send automatically** to send each message after a pause. The microphone stays open for the next message.
+- **Silence auto-send.** Turn on **Auto send** to send each message after a pause. The microphone stays open for the next message.
 - **Local inference.** The Host runs TinyASR in a worker thread. Audio stays on the Host machine.
 - **Cancellation.** Escape, Cancel, page hide, and session changes stop recording and release the microphone.
 
@@ -209,14 +209,17 @@ User preferences live in the plugin UI. The plugin persists them with the Settin
 | `autoSend` | `false` | Submit each message after a pause and keep listening. |
 | `silenceSeconds` | `1.5` | Silence after speech that triggers auto-send. |
 
-The language picker and the auto-send switch sit beside the microphone button. The user can change them without editing configuration files.
+Click the language name beside the microphone to open **Voice settings**. A narrow toolbar shows the language code.
+Choose **Language** to search by name or code. A check marks the current language.
+Use the **Auto send** switch to change how the composer sends messages. A blue send icon appears when this setting is on.
+Press Escape to go back one level. Click outside the menu to close it.
 
 ## Usage
 
 1. Open a session in the Web UI.
-2. If the composer shows Prepare, click it. Wait for the Ready state.
-3. Pick a language in the composer toolbar.
-4. Leave **Send automatically** off. Click the microphone button.
+2. Click the language name beside the microphone. Choose **Language** and select your spoken language.
+3. If the composer shows Prepare, click it. Wait for the model to load.
+4. Leave **Auto send** off. Click the microphone button.
 5. Allow microphone access when the browser asks.
 6. Speak. Check the live words in the draft. TinyASR can revise them as you speak.
 7. Pause and resume as needed. Click **Stop** when you finish.
@@ -225,7 +228,7 @@ The language picker and the auto-send switch sit beside the microphone button. T
 
 To enable automatic sending:
 
-1. Turn on **Send automatically** before you click the microphone.
+1. Click the language name beside the microphone. Turn on **Auto send**, then click the microphone.
 2. Speak, then pause for the silence window. The composer submits the message.
 3. Speak again without clicking the microphone. The next message appears when the composer clears the draft.
 4. Click **Stop** to send remaining words once and end recording. Click **Cancel** to keep unsent words in the draft.
@@ -288,6 +291,8 @@ ds_voice_mode/
 │       ├── index.ts
 │       ├── mount.ts
 │       ├── VoiceInput.tsx
+│       ├── VoiceSettings.tsx
+│       ├── voice-styles.ts
 │       ├── audio.ts
 │       ├── live-dictation.ts
 │       ├── silence.ts
@@ -377,13 +382,13 @@ The Client component registers in the `conversation.input.activity` slot. The sl
 
 The component owns these states:
 
-- `idle`: language picker and microphone button.
+- `idle`: voice settings menu, microphone button and model preparation status.
 - `requesting`: microphone permission request.
 - `recording`: level meter, Cancel, and Stop.
 - `transcribing`: status message.
 - `feedback`: error message and retry.
 
-The component uses the host theme tokens and the Client locale service. It does not import host UI packages as modules. It does not write DOM outside its own component.
+The component uses the host theme tokens and the Client locale service. The menu uses the document portal that DSH supplies. The plugin does not import host UI packages as modules.
 
 ### Build and test
 
@@ -527,12 +532,11 @@ The plugin does not depend on the experimental speech-to-text packages. Those pa
 - The plugin has no wake word, speech synthesis, or cloud fallback.
 - Browser microphone access requires HTTPS or loopback.
 - The plugin targets DSH 0.4.1-alpha.1 through stable 0.4.x. DSH 0.3.0-rc.4 is unsupported.
-- DSH 0.4.1-alpha.1 is verified through build, test, typecheck, lint, and pack. The browser UI remains unverified locally.
+- DSH 0.4.1-alpha.1 is verified through build, test, typecheck, lint, and pack. See the [voice menu checks](research/2027-01-01-0228-voice-menu.md#verification-report).
 - DSH 0.3.0-rc.4 uses the old `remote.voice` service key. The plugin uses the new `remote:voice` key.
 - Newer DSH versions may change the slot or Remote APIs.
 - The plugin does not register with the experimental speech service. Other speech consumers cannot select TinyASR.
 - The plugin does not verify transcription quality. The TinyASR benchmark reports word error rates for its models. The plugin does not add a benchmark.
-- The browser tools use a proxy that blocks loopback. The UI check uses curl for the server response.
 
 ## Model assets and languages
 

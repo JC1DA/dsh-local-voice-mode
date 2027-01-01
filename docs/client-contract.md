@@ -16,7 +16,7 @@ The slot is `conversation.input.activity`. The slot kind is `single`. The slot s
 
 `VoiceInput` owns these states:
 
-- `idle`: language picker, auto-send switch, microphone button, preparation label, prepare button, retry button, cancel-preparation button.
+- `idle`: voice settings menu, microphone button, preparation label and preparation actions.
 - `requesting`: microphone permission request spinner.
 - `recording`: level meter, elapsed timer, Stop button, Cancel button.
 - `transcribing`: status spinner.
@@ -25,6 +25,14 @@ The slot is `conversation.input.activity`. The slot kind is `single`. The slot s
 The component starts in `idle`. The microphone button moves to `requesting`. The recorder start moves to `recording`. A pause leaves the component in `recording`. Stop moves it to `transcribing`. A successful final update returns to `idle`. Errors move to `feedback`. Retry moves to `idle`.
 
 The component cancels from any state on Escape, page hide, session change, and unmount. The cancellation stops the microphone tracks, closes the AudioContext, aborts the Remote call, and releases the worker request. A late result from a cancelled recording is discarded.
+
+## Voice settings
+
+The idle toolbar shows the current language. A send icon indicates that **Auto send** is on.
+`VoiceSettings` uses the slot's `useDocumentPortal` hook to open the menu above the toolbar.
+The language list accepts a name or code. The switch exposes its state through `aria-checked`.
+Each change calls `voice.configure` with one preference. The menu never starts recording or submits the draft.
+Escape returns to the previous level. An outside click, a session change or the start of recording closes the menu.
 
 ## Audio capture
 

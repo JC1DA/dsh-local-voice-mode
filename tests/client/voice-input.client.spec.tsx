@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
+import { createPortal } from 'react-dom'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { InputActions, InputState } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -8,6 +9,7 @@ import type { RemoteResult, RemoteStreamHandle } from '@deepseek-ai/dsh-typert-p
 import { VoiceInput, type VoiceActions, type VoiceInputProps } from '../../src/client/VoiceInput.tsx'
 import { Recording, SAMPLE_RATE, WAV_HEADER_BYTES } from '../../src/client/audio.ts'
 import { en, zh } from '../../src/client/locales.ts'
+import { LANGUAGES } from '../../src/shared/languages.ts'
 import { voiceCatalogSchema, voiceCatalogStrictSchema } from '../../src/typert.schemas.ts'
 import type { VoiceCatalog, VoiceLiveAudioChunk, VoiceLiveTranscript, VoiceLiveTranscriptionRequest, VoiceTranscript } from '../../src/shared/types.ts'
 
@@ -99,6 +101,8 @@ function fakeVoice(catalogValue: VoiceCatalog, updates = legacyUpdates) {
   }
 }
 
+const TestPortal: ReturnType<VoiceInputProps['useDocumentPortal']> = ({ children }) => createPortal(children, document.body)
+
 function fixture(options: {
   readonly recording?: Recording
   readonly createRecording?: VoiceInputProps['createRecording']
@@ -116,6 +120,7 @@ function fixture(options: {
     sessionId,
     inputActions,
     useInput: options.useInput ?? (select => select({ draft: '', draftRev: 1, phase: 'plain', attachmentIds: [], occurrences: [], queue: [] })),
+    useDocumentPortal: () => TestPortal,
     locked: false,
     onActiveChange,
     t,
@@ -184,12 +189,20 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-it('renders the language picker, auto-send checkbox, and microphone button', async () => {
-  fixture()
-  expect(screen.getByLabelText('Language')).toBeTruthy()
-  expect(screen.getByLabelText('Send automatically')).toBeTruthy()
+it('groups saved preferences beside a separate microphone and shows when Auto send is on', async () => {
+  const { recording, voice, inputActions } = fixture({ catalog: { ...catalog, language: 'vi', autoSend: true } })
+  await screen.findByText('Ready')
+  const trigger = screen.getByRole('button', { name: 'Voice settings, Vietnamese, Auto send on' })
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  expect(screen.queryByRole('switch')).toBeNull()
+  fireEvent.click(trigger)
+  expect(screen.getByRole('dialog', { name: 'Voice settings' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Language Vietnamese' })).toBe(document.activeElement)
+  expect(screen.getByRole('switch', { name: 'Auto send', checked: true })).toBeTruthy()
   expect(screen.getByLabelText('Dictate')).toBeTruthy()
-  await waitFor(() => expect(screen.getByText('Ready')).toBeTruthy())
+  expect(voice.actions.configure).not.toHaveBeenCalled()
+  expect(recording.start).not.toHaveBeenCalled()
+  expect(inputActions.submit).not.toHaveBeenCalled()
 })
 
 it('streams transcript pieces into the composer without sending', async () => {
@@ -254,12 +267,96 @@ it('cancels recording and disposes the recorder', async () => {
   expect(screen.getByLabelText('Dictate')).toBeTruthy()
 })
 
-it('changes the language and auto-send preference', async () => {
+it('lists every language, filters by name, and saves only the preference that changed', async () => {
+  const { voice, recording, inputActions } = fixture()
+  await screen.findByText('Ready')
+  fireEvent.click(screen.getByRole('button', { name: 'Voice settings, English' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Language English' }))
+  expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(LANGUAGES.map(entry => entry.name))
+  expect(screen.getByRole('option', { selected: true }).textContent).toBe('English')
+  const search = screen.getByRole('combobox', { name: 'Search languages' })
+  expect(document.activeElement).toBe(search)
+  fireEvent.change(search, { target: { value: 'nonexistent' } })
+  expect(screen.getByRole('status').textContent).toBe('No languages found')
+  fireEvent.keyDown(search, { key: 'Enter' })
+  expect(voice.actions.configure).not.toHaveBeenCalled()
+  fireEvent.change(search, { target: { value: 'VieT' } })
+  fireEvent.click(screen.getByRole('option', { name: 'Vietnamese' }))
+  const toggle = screen.getByRole('switch', { name: 'Auto send', checked: false })
+  fireEvent.click(toggle)
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+  expect(screen.getByRole('button', { name: 'Voice settings, Vietnamese, Auto send on' })).toBeTruthy()
+  fireEvent.click(toggle)
+  expect(toggle.getAttribute('aria-checked')).toBe('false')
+  expect(voice.actions.configure.mock.calls).toEqual([[{ language: 'vi' }], [{ autoSend: true }], [{ autoSend: false }]])
+  expect(inputActions.submit).not.toHaveBeenCalled()
+  expect(recording.start).not.toHaveBeenCalled()
+})
+
+it('backs out with Escape and dismisses on an outside press without changing settings', async () => {
   const { voice } = fixture()
-  fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'zh' } })
-  await waitFor(() => expect(voice.actions.configure).toHaveBeenCalledWith({ language: 'zh' }))
-  fireEvent.click(screen.getByLabelText('Send automatically'))
-  await waitFor(() => expect(voice.actions.configure).toHaveBeenCalledWith({ autoSend: true }))
+  await screen.findByText('Ready')
+  const trigger = screen.getByRole('button', { name: 'Voice settings, English' })
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' })
+  const language = screen.getByRole('button', { name: 'Language English' })
+  fireEvent.keyDown(language, { key: 'ArrowDown' })
+  expect(document.activeElement).toBe(screen.getByRole('switch'))
+  fireEvent.keyDown(screen.getByRole('switch'), { key: 'ArrowUp' })
+  fireEvent.keyDown(language, { key: 'ArrowRight' })
+  fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Escape' })
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Language English' }))
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+  expect(document.activeElement).toBe(trigger)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(trigger)
+  fireEvent.pointerDown(document.body)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(voice.actions.configure).not.toHaveBeenCalled()
+})
+
+it('uses the keyboard selection on the next recording and closes the menu', async () => {
+  const { voice } = fixture()
+  await screen.findByText('Ready')
+  fireEvent.click(screen.getByRole('button', { name: 'Voice settings, English' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Language English' }))
+  const search = screen.getByRole('combobox')
+  fireEvent.change(search, { target: { value: 'Norwegian' } })
+  fireEvent.keyDown(search, { key: 'ArrowDown' })
+  fireEvent.keyDown(search, { key: 'Enter' })
+  expect(voice.actions.configure).toHaveBeenCalledWith({ language: 'nn' })
+  fireEvent.click(screen.getByLabelText('Dictate'))
+  await screen.findByLabelText('Stop')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(voice.actions.transcribeLive).toHaveBeenCalledWith({ language: 'nn' }, expect.any(AbortSignal))
+})
+
+it('prioritizes an exact language code and discards the open picker on a session change', async () => {
+  const { voice, props, view } = fixture()
+  await screen.findByText('Ready')
+  fireEvent.click(screen.getByRole('button', { name: 'Voice settings, English' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Language English' }))
+  const search = screen.getByRole('combobox')
+  fireEvent.change(search, { target: { value: 'VI' } })
+  fireEvent.keyDown(search, { key: 'Enter' })
+  expect(voice.actions.configure).toHaveBeenCalledWith({ language: 'vi' })
+  fireEvent.click(screen.getByRole('button', { name: 'Language Vietnamese' }))
+  view.rerender(<VoiceInput {...props} sessionId={'two' as SessionId} />)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(voice.actions.configure).toHaveBeenCalledTimes(1)
+})
+
+it('returns from search with Tab without selecting the highlighted language', async () => {
+  const { voice } = fixture()
+  await screen.findByText('Ready')
+  fireEvent.click(screen.getByRole('button', { name: 'Voice settings, English' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Language English' }))
+  const search = screen.getByRole('combobox')
+  fireEvent.change(search, { target: { value: 'Chinese' } })
+  fireEvent.keyDown(search, { key: 'Tab' })
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Language English' }))
+  fireEvent.keyDown(screen.getByRole('switch'), { key: 'Tab' })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(voice.actions.configure).not.toHaveBeenCalled()
 })
 
 it('prepares the model when the preparation is unprepared', async () => {

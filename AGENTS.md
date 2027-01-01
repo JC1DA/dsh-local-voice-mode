@@ -46,6 +46,8 @@ ds_voice_mode/
 │       ├── index.ts
 │       ├── mount.ts
 │       ├── VoiceInput.tsx
+│       ├── VoiceSettings.tsx
+│       ├── voice-styles.ts
 │       ├── audio.ts
 │       ├── live-dictation.ts
 │       ├── silence.ts

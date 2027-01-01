@@ -9,3 +9,4 @@ This index lists evidence for Host registration, live transcription and model pr
 - [TinyASR language selection](2027-01-01-0119-tinyasr-language-selection.md)
 - [Continuous dictation](2027-01-01-0137-continuous-dictation.md)
 - [Live audio upload](2027-01-01-0203-live-upload.md)
+- [Voice settings menu](2027-01-01-0228-voice-menu.md)
