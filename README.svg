@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 220" width="1120" height="220" role="img" aria-labelledby="title description">
+  <title id="title">Local Voice Mode</title>
+  <desc id="description">A sound wave enters a CPU with a microphone on it. An editable prompt reads “Explain this diff.”</desc>
+  <defs>
+    <linearGradient id="background" x2="1" y2=".3">
+      <stop stop-color="#121935"/>
+      <stop offset=".5" stop-color="#0b1c31"/>
+      <stop offset="1" stop-color="#081724"/>
+    </linearGradient>
+    <linearGradient id="signal">
+      <stop stop-color="#9986ff"/>
+      <stop offset=".55" stop-color="#6aabff"/>
+      <stop offset="1" stop-color="#68d7ff"/>
+    </linearGradient>
+    <linearGradient id="chip" x2=".65" y2="1">
+      <stop stop-color="#244873"/>
+      <stop offset="1" stop-color="#10223c"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".8" y2="1">
+      <stop stop-color="#a1e6ff"/>
+      <stop offset="1" stop-color="#55b8ed"/>
+    </linearGradient>
+    <radialGradient id="light">
+      <stop stop-color="#28c8ff" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#28c8ff" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="6" r="1" fill="#9abcdc" opacity=".19"/>
+    </pattern>
+    <path id="pins" d="M-38 -76v16 M-19 -76v16 M0 -76v16 M19 -76v16 M38 -76v16"/>
+  </defs>
+
+  <rect width="1120" height="220" rx="24" fill="url(#background)"/>
+  <rect width="1120" height="220" rx="24" fill="url(#grid)"/>
+  <ellipse cx="472" cy="110" rx="250" ry="110" fill="url(#light)"/>
+
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="url(#signal)" stroke-width="8"
+          d="M48 109v2 M62 104v12 M76 95v30 M90 84v52 M104 98v24 M118 102v16
+             M132 84v52 M146 62v96 M160 75v70 M174 49v122 M188 34v152 M202 62v96
+             M216 74v72 M230 93v34 M244 103v14 M258 96v28 M272 78v64 M286 62v96
+             M300 87v46 M314 100v20 M328 94v32 M342 106v8"/>
+    <g stroke-width="2">
+      <path stroke="#5599d5" d="M322 48h22l24 24h46 M322 172h22l24-24h46 M356 110h56"/>
+      <path stroke="#529faf" d="M530 72h42l24-24h22 M530 148h42l24 24h22 M530 110h104"/>
+      <path stroke="#527da3" opacity=".65" d="M351 86l5 5h56 M351 134l5-5h56 M532 91h58l10-10h34 M532 129h58l10 10h34"/>
+    </g>
+    <g fill="#77caff">
+      <circle cx="322" cy="48" r="4"/><circle cx="322" cy="172" r="4"/>
+      <circle cx="377" cy="110" r="4"/>
+    </g>
+    <g fill="#61e2cc">
+      <circle cx="618" cy="48" r="4"/><circle cx="618" cy="172" r="4"/>
+      <circle cx="590" cy="110" r="4"/>
+    </g>
+    <g transform="translate(472 110)">
+      <g stroke="#7bbce5" stroke-width="7">
+        <use href="#pins"/><use href="#pins" transform="rotate(90)"/>
+        <use href="#pins" transform="rotate(180)"/><use href="#pins" transform="rotate(270)"/>
+      </g>
+      <rect x="-61" y="-61" width="122" height="122" rx="18" fill="url(#chip)" stroke="url(#edge)" stroke-width="3"/>
+      <rect x="-50" y="-50" width="100" height="100" rx="11" fill="#0c1f3b" stroke="#4677a4"/>
+      <rect x="-12" y="-32" width="24" height="43" rx="12" fill="#9deaff"/>
+      <path d="M-23 -4v4a23 23 0 0 0 46 0v-4 M0 23v10 M-11 33h22" stroke="#9deaff" stroke-width="5"/>
+    </g>
+  </g>
+
+  <rect x="634" y="55" width="442" height="110" rx="18" fill="#0c2230" stroke="#366572" stroke-width="2"/>
+  <path d="M662 101l10 9-10 9" fill="none" stroke="#66e6c8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="692" y="121" font-family="'Liberation Mono', 'Courier New', monospace" font-size="32" fill="#f1faff">Explain this diff.</text>
+  <path d="M1042 91v38" stroke="#6cf6cd" stroke-width="3"/>
+</svg>
