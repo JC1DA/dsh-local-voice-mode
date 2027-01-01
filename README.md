@@ -14,7 +14,7 @@ When you run DSH and your browser on the same computer, **your audio stays on yo
 
 ## Build from source
 
-The plugin is not on npm. Use [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness#run) 0.4.1-alpha.1 through stable 0.4.x.
+The plugin is not on npm. Use [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness#run) 0.4.0-alpha.1 through stable 0.4.x.
 You need the `dsh` command, pnpm 11.28.5 and Node.js `^24.22.3` or `>=26.13.1`.
 
 Run these commands from the root of this repository.
@@ -141,7 +141,7 @@ A profile override replaces the plugin’s configuration. Include `dataRoot` in 
 
 Run `pnpm typecheck` and `pnpm lint` alongside the build and test commands above.
 The unit tests use a fake Host and worker. They do not measure recognition accuracy.
-DSH 0.4.1-alpha.1 is verified in the [Web UI checks](research/2027-01-01-0228-voice-menu.md#verification-report). DSH 0.3.0-rc.4 is unsupported.
+The DSH 0.4.0 alpha releases, 0.4.0 RC releases, 0.4.1-alpha.1, 0.4.1-alpha.2, and current master are verified in the [DSH compatibility checks](research/2027-01-01-1843-dsh-04-compatibility.md#observations). DSH 0.3.0-rc.4 is unsupported.
 
 - Read the [build](docs/build-contract.md), [browser](docs/client-contract.md) and [Host](docs/host-contract.md) contracts.
 - See the DSH guides for [plugin packaging](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/publish.md) and [configuration](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/config.md).

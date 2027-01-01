@@ -108,7 +108,7 @@ describe('Client inject list', () => {
 describe('bundle engine range', () => {
   it('declares the DSH engine range', () => {
     const manifest = JSON.parse(read('package.json')) as { engines: { dsh: string } }
-    expect(manifest.engines.dsh).toBe('>=0.4.1-alpha.1 <0.5.0')
+    expect(manifest.engines.dsh).toBe('>=0.4.0-alpha.1 <0.5.0')
   })
 })
 
@@ -128,8 +128,9 @@ describe('bundle build-time dependencies', () => {
 describe('README DSH range', () => {
   it('names the supported range and the unsupported release', () => {
     const readme = read('README.md')
-    expect(readme).toContain('0.4.1-alpha.1 through stable 0.4.x')
-    expect(readme).toContain('0.4.1-alpha.1 is verified')
+    expect(readme).toContain('0.4.0-alpha.1 through stable 0.4.x')
+    expect(readme).toContain('The DSH 0.4.0 alpha releases, 0.4.0 RC releases, 0.4.1-alpha.1, 0.4.1-alpha.2, and current master are verified')
+    expect(readme).toContain('research/2027-01-01-1843-dsh-04-compatibility.md#observations')
     expect(readme).toContain('0.3.0-rc.4 is unsupported')
     expect(readme).not.toContain('The plugin targets DSH 0.3.0-rc.4.')
   })

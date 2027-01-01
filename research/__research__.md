@@ -12,3 +12,5 @@ This index lists evidence for Host registration, live transcription and model pr
 - [Voice settings menu](2027-01-01-0228-voice-menu.md)
 - [Voice plugin name](2027-01-01-0252-plugin-name.md)
 - [Maximum chunks per live stream](2027-01-01-0314-chunk-limit.md)
+
+- [DSH 0.4 compatibility range](2027-01-01-1843-dsh-04-compatibility.md)
