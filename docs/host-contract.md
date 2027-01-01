@@ -53,6 +53,9 @@ The worker thread entry is `src/runtime/worker.ts`. The parent sends `init` mess
 
 The parent serializes transcription requests. The parent maps each request id to a pending promise. The parent rejects pending promises on worker error and disposal. The parent honors the caller signal. The parent terminates the worker on disposal.
 
+The Host looks up the pack by the saved language code. It uses the model code for both recording modes.
+Norwegian Bokmål uses `nb` in settings and `no-Bokmål` in TinyASR. Nynorsk uses `nn` and `no-Nynorsk` respectively.
+
 Each live recording opens one TinyASR session. Each push sends only new PCM samples.
 The worker returns the session events in order. Finish, cancellation, or an inference error releases the session.
 

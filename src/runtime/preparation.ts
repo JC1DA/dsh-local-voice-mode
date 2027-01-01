@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { fileURLToPath } from 'node:url'
 import type { VoiceLiveTranscript, VoicePreparationState } from '../shared/types.ts'
-import { packForLanguage, type LanguagePack } from '../shared/languages.ts'
+import { modelCodeForLanguage, packForLanguage, type LanguagePack } from '../shared/languages.ts'
 import { LiveTranscript, type SessionEvent } from './transcript.ts'
 import { PACK_ASSETS, SHARED_ASSETS, type AssetEntry } from './manifest.ts'
 import { downloadAsset, PreparationError, type DownloadProgress } from './download.ts'
@@ -292,7 +292,7 @@ export class TinyAsrPreparation extends EventEmitter {
       signal.addEventListener('abort', onAbort, { once: true })
       worker.on('message', onMessage)
       this.pending.set(id, { resolve, reject })
-      worker.postMessage({ type: 'transcribe', id, language, pcm } satisfies TranscribeMessage)
+      worker.postMessage({ type: 'transcribe', id, language: modelCodeForLanguage(language), pcm } satisfies TranscribeMessage)
     })
   }
 
@@ -312,7 +312,7 @@ export class TinyAsrPreparation extends EventEmitter {
     let previousPreview = ''
     let finished = false
     try {
-      await this.waitForStreamResponse(worker, id, 'stream-ready', signal, { type: 'stream-start', id, language })
+      await this.waitForStreamResponse(worker, id, 'stream-ready', signal, { type: 'stream-start', id, language: modelCodeForLanguage(language) })
       for await (const pcm of chunks) {
         const response = await this.waitForStreamResponse(worker, id, 'stream-partial', signal, { type: 'stream-push', id, pcm })
         if (response.type !== 'stream-partial') throw new PreparationError('unknown', 'TinyASR returned an invalid live response')

@@ -6,3 +6,4 @@ This index lists Host registration, live transcription and model preparation.
 - [Live local transcription in the composer](2026-12-31-2131-live-transcription.md)
 - [Live transcription and word spacing](2027-01-01-0040-live-word-spacing.md)
 - [TinyASR language pack integrity](2027-01-01-0111-tinyasr-pack-integrity.md)
+- [TinyASR language selection](2027-01-01-0119-tinyasr-language-selection.md)

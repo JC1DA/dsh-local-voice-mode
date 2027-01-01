@@ -4,6 +4,8 @@
 export interface LanguageEntry {
   /** ISO 639-1 code, or a Norwegian variant code. */
   readonly code: string
+  /** Exact model code when TinyASR does not accept the saved code. */
+  readonly modelCode?: string
   /** Display name in English. */
   readonly name: string
   /** TinyASR pack that recognizes the language. */
@@ -58,9 +60,9 @@ export const LANGUAGES = [
   { code: 'mr', name: 'Marathi', pack: 'hi-mr-ur' },
   { code: 'ms', name: 'Malay', pack: 'id-ms' },
   { code: 'my', name: 'Burmese', pack: 'my' },
-  { code: 'nb', name: 'Norwegian Bokmål', pack: 'nl-sv-no-da-is-af' },
+  { code: 'nb', modelCode: 'no-Bokmål', name: 'Norwegian Bokmål', pack: 'nl-sv-no-da-is-af' },
   { code: 'nl', name: 'Dutch', pack: 'nl-sv-no-da-is-af' },
-  { code: 'nn', name: 'Norwegian Nynorsk', pack: 'nl-sv-no-da-is-af' },
+  { code: 'nn', modelCode: 'no-Nynorsk', name: 'Norwegian Nynorsk', pack: 'nl-sv-no-da-is-af' },
   { code: 'or', name: 'Odia', pack: 'gu-bn-pa-si-or-as' },
   { code: 'pa', name: 'Punjabi', pack: 'gu-bn-pa-si-or-as' },
   { code: 'pl', name: 'Polish', pack: 'pl-cs-sk' },
@@ -96,6 +98,11 @@ export type LanguagePack = typeof LANGUAGES[number]['pack']
 /** Look up one language entry by code. */
 export function languageByCode(code: string): LanguageEntry | undefined {
   return LANGUAGES.find((entry) => entry.code === code)
+}
+
+/** Use the model variant when the picker code differs from TinyASR's code. */
+export function modelCodeForLanguage(code: string): string {
+  return languageByCode(code)?.modelCode ?? code
 }
 
 /** The pack that recognizes one language code. */
