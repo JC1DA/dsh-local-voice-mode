@@ -141,6 +141,8 @@ A profile override replaces the plugin’s configuration. Include `dataRoot` in 
 
 Run `pnpm typecheck` and `pnpm lint` alongside the build and test commands above.
 The unit tests use a fake Host and worker. They do not measure recognition accuracy.
+GitLab CI runs `pnpm install --frozen-lockfile` and `pnpm test` with Node.js 26.15.1 and pnpm 11.28.5. It caches the pnpm store by `pnpm-lock.yaml`.
+The pipeline does not run the build, lint, typecheck, packaging, or deployment commands.
 The DSH 0.4.0 alpha releases, 0.4.0 RC releases, 0.4.1-alpha.1, 0.4.1-alpha.2, and current master are verified in the [DSH compatibility checks](research/2027-01-01-1843-dsh-04-compatibility.md#observations). DSH 0.3.0-rc.4 is unsupported.
 
 - Read the [build](docs/build-contract.md), [browser](docs/client-contract.md) and [Host](docs/host-contract.md) contracts.

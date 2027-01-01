@@ -14,3 +14,4 @@ This index lists Host registration, live transcription and model preparation.
 - [Maximum chunks per live stream](2027-01-01-0314-chunk-limit.md)
 
 - [DSH 0.4 compatibility range](2027-01-01-1843-dsh-04-compatibility.md)
+- [GitLab test pipeline](2027-01-01-1919-gitlab-tests-pipeline.md)
