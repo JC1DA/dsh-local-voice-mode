@@ -1,18 +1,72 @@
 import type { InputActions } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { RemoteStreamHandle } from '@deepseek-ai/dsh-typert-protocol'
 import type { VoiceCatalog, VoiceLiveAudioChunk, VoiceLiveTranscript } from '../shared/types.ts'
-import { SAMPLE_RATE, WAV_HEADER_BYTES, audioBase64, encodeWave } from './audio.ts'
+import { LIVE_CHUNK_SECONDS, SAMPLE_RATE, WAV_HEADER_BYTES, audioBase64, encodeWave } from './audio.ts'
 
 type Insertion = ReturnType<InputActions['captureInsertion']>
 type LiveStream = RemoteStreamHandle<VoiceLiveTranscript, VoiceLiveAudioChunk>
 type Boundary = 'limit' | 'pause' | 'stop'
 
-interface Segment {
-  readonly stream: LiveStream
-  boundary?: Boundary
+const MAX_PENDING_STREAMS = 8
+// Two half-second WAV frames occupy about 43 KiB of the default 256 KiB DSH inbox.
+const MAX_UNCONFIRMED_CHUNKS = 2
+
+interface WaitingChunk {
+  readonly wave: Uint8Array<ArrayBuffer>
+  readonly endSample: number
 }
 
-const MAX_PENDING_STREAMS = 8
+/** The gateway frees space when the Host reads a frame. Progress covers silent frames too. */
+class Segment {
+  private readonly waiting: WaitingChunk[] = []
+  private readonly unconfirmed: number[] = []
+  private sampleCount = 0
+  private ended = false
+  boundary?: Boundary
+
+  constructor(readonly stream: LiveStream, private readonly paced: boolean) {}
+
+  send(wave: Uint8Array<ArrayBuffer>, samples: number): void {
+    this.sampleCount += samples
+    this.waiting.push({ wave, endSample: this.sampleCount })
+    this.drain()
+  }
+
+  acknowledge(audioSeconds: number): void {
+    if (!this.paced) return
+    const processedSamples = Math.round(audioSeconds * SAMPLE_RATE)
+    while (this.unconfirmed.length && this.unconfirmed[0]! <= processedSamples) this.unconfirmed.shift()
+    this.drain()
+  }
+
+  finish(boundary: Boundary): void {
+    this.boundary = boundary
+    this.drain()
+  }
+
+  private drain(): void {
+    if (this.ended) return
+    while (this.waiting.length && this.unconfirmed.length < MAX_UNCONFIRMED_CHUNKS) {
+      const chunk = this.waiting.shift()!
+      this.stream.send({ audioBase64: audioBase64(chunk.wave) })
+      if (this.paced) this.unconfirmed.push(chunk.endSample)
+    }
+    if (this.boundary && !this.waiting.length) {
+      this.ended = true
+      this.stream.end()
+    }
+  }
+
+  get hasEnded(): boolean {
+    return this.ended
+  }
+
+  dispose(): void {
+    this.ended = true
+    this.waiting.length = 0
+    this.stream.dispose()
+  }
+}
 
 /** One microphone can feed the next stream while the previous one finishes. */
 export class LiveDictation {
@@ -24,14 +78,15 @@ export class LiveDictation {
 
   constructor(
     private readonly openStream: () => LiveStream,
-    private readonly limits: Pick<VoiceCatalog, 'maxAudioBytes' | 'maxDurationSeconds'>,
+    private readonly limits: Pick<VoiceCatalog, 'maxAudioBytes' | 'maxDurationSeconds' | 'liveChunkAcknowledgements'>,
   ) {
     this.maxChunkSamples = Math.min(
+      LIVE_CHUNK_SECONDS * SAMPLE_RATE,
       Math.floor((limits.maxAudioBytes - WAV_HEADER_BYTES) / Int16Array.BYTES_PER_ELEMENT),
       Math.floor(limits.maxDurationSeconds * SAMPLE_RATE),
     )
     if (this.maxChunkSamples < 1) throw new Error('invalidAudio')
-    this.current = { stream: openStream() }
+    this.current = new Segment(openStream(), limits.liveChunkAcknowledgements === true)
     this.pending.push(this.current)
   }
 
@@ -46,25 +101,24 @@ export class LiveDictation {
         || this.audioSeconds + seconds > this.limits.maxDurationSeconds) {
         this.finish('limit')
       }
-      this.current.stream.send({ audioBase64: audioBase64(wave) })
+      this.current.send(wave, chunk.length)
       this.audioBytes += wave.length
       this.audioSeconds += seconds
     }
   }
 
   finish(boundary: Boundary): void {
-    this.current.boundary = boundary
-    this.current.stream.end()
+    this.current.finish(boundary)
     if (boundary === 'stop') return
     if (this.pending.length >= MAX_PENDING_STREAMS) throw new Error('interrupted')
-    this.current = { stream: this.openStream() }
+    this.current = new Segment(this.openStream(), this.limits.liveChunkAcknowledgements === true)
     this.pending.push(this.current)
     this.audioBytes = 0
     this.audioSeconds = 0
   }
 
   dispose(): void {
-    for (const segment of this.pending) segment.stream.dispose()
+    for (const segment of this.pending) segment.dispose()
     this.pending.length = 0
   }
 
@@ -82,7 +136,7 @@ export class LiveDictation {
       const result = await writeSegment(segment, input, insertion, previousText, signal)
       signal.throwIfAborted()
       this.pending.shift()
-      segment.stream.dispose()
+      segment.dispose()
       insertion = result.insertion
       if (input.captureInsertion().draftRev !== insertion.draftRev) throw new Error('stale')
       if (result.text.trim()) {
@@ -117,7 +171,8 @@ async function writeSegment(
   let finished = false
   for await (const update of segment.stream) {
     signal.throwIfAborted()
-    if (finished || (update.final && !segment.boundary)) throw new Error('interrupted')
+    if (finished || (update.final && !segment.hasEnded)) throw new Error('interrupted')
+    if (!update.final) segment.acknowledge(update.audioSeconds)
     finished = update.final
     if (input.captureInsertion().draftRev !== insertion.draftRev) throw new Error('stale')
     preview = update.preview ?? preview + update.text

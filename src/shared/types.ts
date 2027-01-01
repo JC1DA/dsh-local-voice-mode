@@ -38,6 +38,8 @@ export interface VoiceCatalog {
   readonly autoSend: boolean
   /** Silence window in seconds. */
   readonly silenceSeconds: number
+  /** Reports cumulative audioSeconds after each live chunk, including silence. */
+  readonly liveChunkAcknowledgements?: boolean
   /** Maximum decoded WAV bytes per request, including headers. */
   readonly maxAudioBytes: number
   /** Maximum audio duration per request in seconds. */

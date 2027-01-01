@@ -129,6 +129,10 @@ With auto-send on, the Client waits for speech followed by the configured silenc
 The default window is 1.5 seconds. The detector resets after each message.
 Silence alone cannot cause another submission.
 
+The Client keeps at most two half-second audio chunks in flight per stream when the Host confirms each chunk.
+If the Host falls behind, the browser holds waiting audio in memory. Live words can then appear later.
+Stop releases the microphone immediately and lets the Host finish the remaining audio. Cancel discards waiting audio.
+
 The Host limits each stream to 120 seconds and 4 MiB by default. Each WAV header counts toward the byte limit.
 The Client continues in another stream without sending the message or closing the microphone.
 TinyASR can split a word at a stream boundary.
@@ -307,6 +311,7 @@ export interface VoiceCatalog {
   readonly language: string
   readonly autoSend: boolean
   readonly silenceSeconds: number
+  readonly liveChunkAcknowledgements?: boolean
   readonly maxAudioBytes: number
   readonly maxDurationSeconds: number
 }
@@ -330,6 +335,9 @@ export interface VoiceSelectionPatch {
 ```
 
 The Remote namespace is `voice`. The methods are `catalog`, `follow`, `transcribe`, `transcribeLive`, `prepare`, `cancelPreparation`, and `configure`. `follow` and `transcribeLive` are streams. The other methods are direct calls.
+
+The optional `liveChunkAcknowledgements` flag indicates that the Host reports `audioSeconds` for every chunk, including silence.
+Older Hosts omit the flag. Restart DSH and refresh the Web UI after updating the plugin to enable upload pacing.
 
 The live result includes newly confirmed `text` and an optional `preview` of the current stream.
 Clients that use `preview` ignore `text` for that update. See the [Host contract](docs/host-contract.md#remote-methods).

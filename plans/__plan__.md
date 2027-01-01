@@ -8,3 +8,4 @@ This index lists Host registration, live transcription and model preparation.
 - [TinyASR language pack integrity](2027-01-01-0111-tinyasr-pack-integrity.md)
 - [TinyASR language selection](2027-01-01-0119-tinyasr-language-selection.md)
 - [Continuous dictation](2027-01-01-0137-continuous-dictation.md)
+- [Live audio upload](2027-01-01-0203-live-upload.md)

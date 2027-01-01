@@ -21,6 +21,7 @@ export const voiceCatalogSchema = z.object({
   language: z.string(),
   autoSend: z.boolean(),
   silenceSeconds: z.number(),
+  liveChunkAcknowledgements: z.boolean().optional(),
   maxAudioBytes: z.number(),
   maxDurationSeconds: z.number(),
 })
@@ -73,6 +74,7 @@ export const voiceCatalogStrictSchema = z.strictObject({
   language: z.string(),
   autoSend: z.boolean(),
   silenceSeconds: z.number(),
+  liveChunkAcknowledgements: z.boolean().optional(),
   maxAudioBytes: z.number(),
   maxDurationSeconds: z.number(),
 })

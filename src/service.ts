@@ -83,6 +83,7 @@ export class VoiceModeService extends TypertRemoteService {
       language: this.config.language.get(),
       autoSend: this.config.autoSend.get(),
       silenceSeconds: this.config.silenceSeconds.get(),
+      liveChunkAcknowledgements: true,
       maxAudioBytes: this.config.maxAudioBytes,
       maxDurationSeconds: this.config.maxDurationSeconds,
     }

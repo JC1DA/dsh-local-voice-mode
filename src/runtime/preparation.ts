@@ -317,7 +317,11 @@ export class TinyAsrPreparation extends EventEmitter {
         const response = await this.waitForStreamResponse(worker, id, 'stream-partial', signal, { type: 'stream-push', id, pcm })
         if (response.type !== 'stream-partial') throw new PreparationError('unknown', 'TinyASR returned an invalid live response')
         const update = transcript.apply(response.events, false)
-        if (update.text === '' && update.preview === previousPreview) continue
+        if (update.text === '' && update.preview === previousPreview) {
+          // Silence still releases upload capacity. Omitting preview keeps the current draft intact.
+          yield { text: '', language: response.language, final: false }
+          continue
+        }
         previousPreview = update.preview
         yield { ...update, language: response.language, final: false }
       }

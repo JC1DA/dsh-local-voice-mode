@@ -35,6 +35,12 @@ Stop flushes any remaining samples before the Client ends the uplink. The record
 The encoder writes a 44-byte PCM16 WAV header. The encoder clamps samples to [-1, 1]. The encoder rounds to little-endian int16. The base64 helper chunks the bytes every 8192 bytes.
 
 `src/client/live-dictation.ts` keeps one microphone open across Remote streams.
+When the catalog sets `liveChunkAcknowledgements`, the Client sends at most two unconfirmed half-second chunks per stream.
+Each progress update confirms the samples through `audioSeconds`. A repeated value releases no extra space.
+The browser holds the remaining WAV frames in memory in capture order.
+Stop releases the microphone and drains this queue before closing the uplink. Cancel discards the queue.
+Older Hosts omit the flag and can skip silent chunks. The Client sends directly to those Hosts.
+
 Each stream counts the WAV headers and samples against the Host byte and duration limits.
 The Client finishes the current stream before the next chunk would exceed either limit.
 The next stream can receive audio while the previous stream finishes.

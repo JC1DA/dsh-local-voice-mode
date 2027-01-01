@@ -8,6 +8,7 @@ import type { RemoteResult, RemoteStreamHandle } from '@deepseek-ai/dsh-typert-p
 import { VoiceInput, type VoiceActions, type VoiceInputProps } from '../../src/client/VoiceInput.tsx'
 import { Recording, SAMPLE_RATE, WAV_HEADER_BYTES } from '../../src/client/audio.ts'
 import { en, zh } from '../../src/client/locales.ts'
+import { voiceCatalogSchema, voiceCatalogStrictSchema } from '../../src/typert.schemas.ts'
 import type { VoiceCatalog, VoiceLiveAudioChunk, VoiceLiveTranscript, VoiceLiveTranscriptionRequest, VoiceTranscript } from '../../src/shared/types.ts'
 
 function makeTranslate(...dicts: readonly Record<string, string>[]): (key: string, params?: Record<string, unknown>) => string {
@@ -407,6 +408,10 @@ function liveSegment() {
       finalText = correction
       ready.resolve()
     },
+    confirm(audioSeconds: number) {
+      changes.push({ audioSeconds, language: 'en', text: '', final: false })
+      ready.resolve()
+    },
     sampleCounts,
     send,
     end: vi.fn(() => {
@@ -646,4 +651,103 @@ it.each(['Escape', 'pagehide'])('releases the microphone without submitting on %
   expect(session.recording.dispose).toHaveBeenCalledOnce()
   expect(session.submitted).toHaveLength(0)
   expect(session.draft()).toBe('Draft')
+})
+
+it('keeps chunk acknowledgement support optional in both catalog codecs', () => {
+  const current = { ...catalog, liveChunkAcknowledgements: true }
+  for (const schema of [voiceCatalogSchema, voiceCatalogStrictSchema]) {
+    expect(schema.parse(current)).toEqual(current)
+    expect(schema.parse(catalog)).toEqual(catalog)
+  }
+})
+
+it('paces 30 seconds of captured audio and drains a short tail on Stop', async () => {
+  const session = await continuousRecording({ liveChunkAcknowledgements: true })
+  const stream = session.segments[0]!
+  session.frames(60)
+  session.frames(1, 321)
+  expect(stream.sampleCounts).toEqual([8000, 8000])
+  await session.show('First', 'Final')
+  expect(session.draft()).toBe('First')
+  expect(stream.sampleCounts).toHaveLength(4)
+  session.stop()
+  expect(session.recording.stopLive).toHaveBeenCalledOnce()
+  expect(stream.end).not.toHaveBeenCalled()
+  await act(async () => {
+    stream.confirm(1)
+    stream.confirm(0.5)
+  })
+  expect(stream.sampleCounts).toHaveLength(4)
+  await act(async () => {
+    for (let frame = 3; frame <= 58; frame++) stream.confirm(frame / 2)
+  })
+  expect(stream.sampleCounts).toHaveLength(60)
+  expect(stream.end).not.toHaveBeenCalled()
+  expect(session.draft()).toBe('First')
+  expect(session.inputActions.insertText).toHaveBeenCalledOnce()
+  await act(async () => { stream.confirm(29.5) })
+  await screen.findByLabelText('Dictate')
+  expect(stream.sampleCounts).toEqual([...Array(60).fill(8000), 321])
+  expect(stream.end).toHaveBeenCalledOnce()
+  expect(session.draft()).toBe('Final')
+  expect(session.submitted).toHaveLength(0)
+})
+
+it('keeps upload progress independent across stream limits and drains frames in order', async () => {
+  const session = await continuousRecording({ maxDurationSeconds: 2, liveChunkAcknowledgements: true })
+  session.frames(4)
+  session.frames(1, 1000)
+  session.frames(1, 2000)
+  session.frames(1, 3000)
+  const [first, second] = session.segments
+  expect(first!.sampleCounts).toEqual([8000, 8000])
+  expect(second!.sampleCounts).toEqual([1000, 2000])
+  expect(first!.end).not.toHaveBeenCalled()
+  await act(async () => {
+    first!.show('One')
+    first!.confirm(2)
+  })
+  expect(first!.sampleCounts).toHaveLength(4)
+  expect(first!.end).toHaveBeenCalledOnce()
+  expect(second!.sampleCounts).toHaveLength(2)
+  await act(async () => { second!.confirm(1000 / SAMPLE_RATE) })
+  expect(second!.sampleCounts).toEqual([1000, 2000, 3000])
+  await session.show('two')
+  expect(session.draft()).toBe('One two')
+  session.stop()
+  await screen.findByLabelText('Dictate')
+  expect(session.draft()).toBe('One two')
+})
+
+it('waits for queued speech before auto-send and keeps listening for the next message', async () => {
+  const session = await continuousRecording({ autoSend: true, liveChunkAcknowledgements: true })
+  const first = session.segments[0]!
+  session.frames(6)
+  await session.show('One', 'One.')
+  session.pause()
+  expect(first.end).not.toHaveBeenCalled()
+  expect(session.submitted).toEqual([])
+  session.frames(1)
+  await session.show('Two', 'Two.')
+  await act(async () => { first.confirm(2) })
+  expect(first.sampleCounts).toHaveLength(6)
+  expect(session.submitted).toEqual(['One.'])
+  session.settle(true)
+  await waitFor(() => expect(session.draft()).toBe('Two'))
+  session.stop()
+  await screen.findByLabelText('Dictate')
+  expect(session.submitted).toEqual(['One.', 'Two.'])
+})
+
+it('discards buffered audio on Cancel even if the Host confirms a frame later', async () => {
+  const session = await continuousRecording({ liveChunkAcknowledgements: true })
+  const first = session.segments[0]!
+  session.frames(40)
+  fireEvent.click(screen.getByLabelText('Cancel'))
+  await act(async () => { first.confirm(1) })
+  expect(first.sampleCounts).toHaveLength(2)
+  expect(first.end).not.toHaveBeenCalled()
+  expect(first.dispose).toHaveBeenCalledOnce()
+  expect(session.submitted).toHaveLength(0)
+  expect(session.draft()).toBe('')
 })

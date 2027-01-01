@@ -63,7 +63,9 @@ The worker returns the session events in order. Finish, cancellation, or an infe
 `src/runtime/transcript.ts` keeps confirmed words and the current preview.
 A partial replaces the tentative words with the open words and tail.
 A commit adds confirmed words once. A replace applies paragraph formatting to the current stream.
-The Host skips unchanged previews unless a commit or the final result is due.
+The Host sets `liveChunkAcknowledgements` in the catalog. It reports cumulative `audioSeconds` after each processed chunk.
+For an unchanged preview without new words, the Host sends empty `text` and omits `preview`.
+This acknowledges silence without erasing the current preview. An explicit empty `preview` still retracts words.
 The live session and the file decoder use the same spacing rule. The formatter respects `join`, whitespace and line breaks.
 
 ## Audio format
