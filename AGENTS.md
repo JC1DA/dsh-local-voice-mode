@@ -220,8 +220,10 @@ Run these commands from this repository. PDD Kit 0.0.20 is installed and availab
 ## 8. Git
 
 - Never create a commit unless the user explicitly asks for one.
-- Do not push, tag, amend, or create branches unless asked.
-- Leave changes uncommitted and report them. The user decides what enters history.
+- Never push directly to `main`. Treat `main` as a protected branch.
+- Create a new branch for each change, push that branch, and open a pull request targeting `main`.
+- Do not tag or amend commits unless the user explicitly asks for that action.
+- Leave changes uncommitted when the user has not asked to publish them.
 - When asked to commit: imperative subject line under 72 characters, body explains why, one logical change per commit.
 
 ## 9. Documentation
