@@ -2,6 +2,9 @@
 import { METHODS, hostInvocation } from './typert.methods.ts'
 import {
   voiceCatalogSchema,
+  voiceLiveAudioChunkSchema,
+  voiceLiveTranscriptSchema,
+  voiceLiveTranscriptionRequestSchema,
   voiceSelectionPatchSchema,
   voiceTranscriptSchema,
   voiceTranscriptionRequestSchema,
@@ -14,6 +17,9 @@ export const TYPERT = {
   schemas: [
     { name: 'VoiceCatalog', create: () => voiceCatalogSchema },
     { name: 'VoiceTranscript', create: () => voiceTranscriptSchema },
+    { name: 'VoiceLiveTranscriptionRequest', create: () => voiceLiveTranscriptionRequestSchema },
+    { name: 'VoiceLiveAudioChunk', create: () => voiceLiveAudioChunkSchema },
+    { name: 'VoiceLiveTranscript', create: () => voiceLiveTranscriptSchema },
     { name: 'VoiceTranscriptionRequest', create: () => voiceTranscriptionRequestSchema },
     { name: 'VoiceSelectionPatch', create: () => voiceSelectionPatchSchema },
   ],

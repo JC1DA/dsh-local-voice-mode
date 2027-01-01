@@ -1,6 +1,6 @@
 /** Browser recording bytes conform to the Host's fixed PCM format. */
 import { describe, expect, it } from 'vitest'
-import { audioBase64, encodeWave, SAMPLE_RATE, WAV_HEADER_BYTES } from '../src/client/audio.ts'
+import { audioBase64, encodeWave, resamplePcm, SAMPLE_RATE, WAV_HEADER_BYTES } from '../src/client/audio.ts'
 
 describe('encodeWave', () => {
   it('writes the canonical RIFF header and little-endian PCM16 samples', () => {
@@ -26,5 +26,10 @@ describe('encodeWave', () => {
   it('encodes base64 across chunk boundaries', () => {
     const bytes = encodeWave(new Float32Array(17000))
     expect(Buffer.from(audioBase64(bytes), 'base64')).toEqual(Buffer.from(bytes))
+  })
+
+  it('resamples native-rate mono audio to the Host sample rate', () => {
+    const samples = resamplePcm(new Float32Array([0, 1]), 8000)
+    expect(Array.from(samples)).toEqual([0, 0.5, 1, 1])
   })
 })

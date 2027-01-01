@@ -33,6 +33,20 @@ export const voiceTranscriptionRequestSchema = z.object({
   audioBase64: z.string(),
   language: z.string(),
 })
+export const voiceLiveTranscriptionRequestSchema = z.object({
+  language: z.string(),
+})
+export const voiceLiveAudioChunkSchema = z.object({
+  audioBase64: z.string(),
+})
+export const voiceLiveTranscriptSchema = z.object({
+  text: z.string(),
+  preview: z.string().optional(),
+  final: z.boolean(),
+  audioSeconds: z.number(),
+  language: z.string(),
+  inferenceSeconds: z.number().optional(),
+})
 export const voiceSelectionPatchSchema = z.object({
   language: z.string().optional(),
   autoSend: z.boolean().optional(),
@@ -70,6 +84,20 @@ export const voiceTranscriptStrictSchema = z.strictObject({
 export const voiceTranscriptionRequestStrictSchema = z.strictObject({
   audioBase64: z.string(),
   language: z.string(),
+})
+export const voiceLiveTranscriptionRequestStrictSchema = z.strictObject({
+  language: z.string(),
+})
+export const voiceLiveAudioChunkStrictSchema = z.strictObject({
+  audioBase64: z.string(),
+})
+export const voiceLiveTranscriptStrictSchema = z.strictObject({
+  text: z.string(),
+  preview: z.string().optional(),
+  final: z.boolean(),
+  audioSeconds: z.number(),
+  language: z.string(),
+  inferenceSeconds: z.number().optional(),
 })
 export const voiceSelectionPatchStrictSchema = z.strictObject({
   language: z.string().optional(),

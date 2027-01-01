@@ -62,6 +62,34 @@ export interface VoiceTranscriptionRequest {
   readonly language: string
 }
 
+/** One live transcription stream request. */
+export interface VoiceLiveTranscriptionRequest {
+  /** Language hint for the whole stream. */
+  readonly language: string
+}
+
+/** One canonical WAV chunk sent during live transcription. */
+export interface VoiceLiveAudioChunk {
+  /** Canonical PCM16 WAV encoded as base64. */
+  readonly audioBase64: string
+}
+
+/** One text piece released during live transcription. */
+export interface VoiceLiveTranscript {
+  /** Newly confirmed words with their leading separator, if any. */
+  readonly text: string
+  /** Complete recording so far. Replace the last preview instead of appending text when present. */
+  readonly preview?: string
+  /** Whether the stream has finished. */
+  readonly final: boolean
+  /** Total audio duration received so far. */
+  readonly audioSeconds: number
+  /** Language reported by TinyASR. */
+  readonly language: string
+  /** Host inference time when the stream finishes. */
+  readonly inferenceSeconds?: number
+}
+
 /** User preference changes. */
 export interface VoiceSelectionPatch {
   /** New language hint. */

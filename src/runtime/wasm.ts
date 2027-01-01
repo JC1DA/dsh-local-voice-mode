@@ -13,6 +13,12 @@ export interface TinyAsrExports {
   tinyasr_load(asrPointer: number, asrLength: number, vadPointer: number, vadLength: number, err: number, errLen: number): number
   tinyasr_set_para(models: number, paraPointer: number, paraLength: number, err: number, errLen: number): number
   tinyasr_free(models: number): void
+  tinyasr_clock(): number
+  tinyasr_session_new(models: number, lang: number, clock: number, beam: number, lowCpu: number, err: number, errLen: number): number
+  tinyasr_session_push(session: number, pcm: number, sampleCount: number): number
+  tinyasr_session_finish(session: number): number
+  tinyasr_session_lang(session: number): number
+  tinyasr_session_free(session: number): void
   tinyasr_file_new(models: number, lang: number, beam: number, err: number, errLen: number): number
   tinyasr_file_push(file: number, pcm: number, sampleCount: number): void
   tinyasr_file_finish(file: number): void

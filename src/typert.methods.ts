@@ -4,6 +4,11 @@ import type { InvocationDescriptor, TypertRemoteMethodSpec } from '@deepseek-ai/
 import {
   voiceCatalogSchema,
   voiceCatalogStrictSchema,
+  voiceLiveAudioChunkSchema,
+  voiceLiveTranscriptSchema,
+  voiceLiveTranscriptionRequestSchema,
+  voiceLiveTranscriptionRequestStrictSchema,
+  voiceLiveTranscriptStrictSchema,
   voiceSelectionPatchSchema,
   voiceSelectionPatchStrictSchema,
   voiceTranscriptSchema,
@@ -62,6 +67,13 @@ const catalogResult = {
 
 /** The transcript result codec. */
 const transcriptResult = codec(voiceTranscriptSchema, `${PACKAGE}#VoiceTranscript`, 'Final transcript without adding a Session event.')
+/** The live transcript result codec. */
+const liveTranscriptResult = {
+  ...codec(voiceLiveTranscriptSchema, `${PACKAGE}#VoiceLiveTranscript`, 'Newly confirmed text and the current preview of the recording.'),
+  strictCodec: codec(voiceLiveTranscriptStrictSchema, `${PACKAGE}#VoiceLiveTranscript`, 'Newly confirmed text and the current preview of the recording.'),
+}
+/** The live audio chunk codec. */
+const liveAudioChunkCodec = codec(voiceLiveAudioChunkSchema, `${PACKAGE}#VoiceLiveAudioChunk`, 'One canonical WAV chunk from a live recording.')
 
 /** The Remote method specs keyed by endpoint. */
 export const METHODS = {
@@ -96,6 +108,24 @@ export const METHODS = {
     ],
     cancellation: { parameter: 'signal' },
     result: transcriptResult,
+  },
+  'voice/transcribeLive': {
+    service: SERVICE,
+    description: 'Transcribe canonical PCM16 WAV chunks while the recording continues.',
+    mode: 'stream' as const,
+    invocation: { kind: 'direct' as const },
+    parameters: [
+      parameter(
+        'request',
+        `${PACKAGE}#VoiceLiveTranscriptionRequest`,
+        voiceLiveTranscriptionRequestSchema,
+        voiceLiveTranscriptionRequestStrictSchema,
+        'Language hint for the live recording.',
+      ),
+    ],
+    uplink: { codec: liveAudioChunkCodec },
+    cancellation: { parameter: 'signal' },
+    result: liveTranscriptResult,
   },
   'voice/prepare': {
     service: SERVICE,
@@ -142,6 +172,7 @@ export function hostInvocation(endpoint: string, spec: TypertRemoteMethodSpec): 
     ...(spec.mode === undefined ? {} : { mode: spec.mode }),
     invocation: spec.invocation,
     parameters: spec.parameters.map((entry) => ({ ...entry, wire: entry.name })),
+    ...(spec.uplink === undefined ? {} : { uplink: spec.uplink }),
     ...(spec.cancellation === undefined ? {} : { cancellation: spec.cancellation }),
     result: spec.result,
     sourceLocation: { file: 'src/typert.methods.ts', line: 1, column: 1 },

@@ -5,8 +5,9 @@ import { mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { fileURLToPath } from 'node:url'
-import type { VoicePreparationState } from '../shared/types.ts'
+import type { VoiceLiveTranscript, VoicePreparationState } from '../shared/types.ts'
 import { packForLanguage, type LanguagePack } from '../shared/languages.ts'
+import { LiveTranscript, type SessionEvent } from './transcript.ts'
 import { PACK_ASSETS, SHARED_ASSETS, type AssetEntry } from './manifest.ts'
 import { downloadAsset, PreparationError, type DownloadProgress } from './download.ts'
 
@@ -38,6 +39,27 @@ interface TranscribeMessage {
   readonly language: string
   readonly pcm: Float32Array
 }
+interface StreamStartMessage {
+  readonly type: 'stream-start'
+  readonly id: number
+  readonly language: string
+}
+interface StreamPushMessage {
+  readonly type: 'stream-push'
+  readonly id: number
+  readonly pcm: Float32Array
+}
+interface StreamFinishMessage {
+  readonly type: 'stream-finish'
+  readonly id: number
+}
+interface StreamCancelMessage {
+  readonly type: 'stream-cancel'
+  readonly id: number
+}
+interface DisposeMessage {
+  readonly type: 'dispose'
+}
 interface ReadyMessage {
   readonly type: 'ready'
 }
@@ -47,12 +69,29 @@ interface ResultMessage {
   readonly text: string
   readonly language: string
 }
+interface StreamReadyMessage {
+  readonly type: 'stream-ready'
+  readonly id: number
+}
+interface StreamPartialMessage {
+  readonly type: 'stream-partial'
+  readonly id: number
+  readonly events: readonly SessionEvent[]
+  readonly language: string
+}
+interface StreamFinishedMessage {
+  readonly type: 'stream-finished'
+  readonly id: number
+  readonly events: readonly SessionEvent[]
+  readonly language: string
+}
 interface ErrorMessage {
   readonly type: 'error'
   readonly id?: number
   readonly message: string
 }
-type WorkerResponse = ReadyMessage | ResultMessage | ErrorMessage
+type WorkerMessage = InitMessage | TranscribeMessage | StreamStartMessage | StreamPushMessage | StreamFinishMessage | StreamCancelMessage | DisposeMessage
+type WorkerResponse = ReadyMessage | ResultMessage | StreamReadyMessage | StreamPartialMessage | StreamFinishedMessage | ErrorMessage
 interface PendingRequest {
   readonly resolve: (value: { readonly text: string; readonly language: string }) => void
   readonly reject: (error: Error) => void
@@ -173,6 +212,45 @@ export class TinyAsrPreparation extends EventEmitter {
     })
   }
 
+  private waitForStreamResponse(
+    worker: Worker,
+    id: number,
+    expectedType: 'stream-ready' | 'stream-partial' | 'stream-finished',
+    signal: AbortSignal,
+    request: StreamStartMessage | StreamPushMessage | StreamFinishMessage,
+  ): Promise<StreamReadyMessage | StreamPartialMessage | StreamFinishedMessage> {
+    signal.throwIfAborted()
+    if (worker !== this.worker) throw new PreparationError('cancelled', 'TinyASR worker was stopped')
+    return new Promise((resolve, reject) => {
+      const cleanup = () => {
+        worker.off('message', onMessage)
+        worker.off('error', onError)
+        worker.off('exit', onExit)
+        signal.removeEventListener('abort', onAbort)
+      }
+      const onMessage = (message: WorkerResponse) => {
+        if (message.type === 'error' && message.id === id) {
+          cleanup()
+          reject(new PreparationError('unknown', message.message))
+        } else if (message.type === expectedType && message.id === id) {
+          cleanup()
+          resolve(message)
+        }
+      }
+      const onError = (error: Error) => {
+        cleanup()
+        reject(error)
+      }
+      const onExit = () => onError(new PreparationError('cancelled', 'TinyASR worker was stopped'))
+      const onAbort = () => onError(new PreparationError('cancelled', 'Transcription was cancelled'))
+      signal.addEventListener('abort', onAbort, { once: true })
+      worker.on('message', onMessage)
+      worker.on('error', onError)
+      worker.on('exit', onExit)
+      worker.postMessage(request satisfies WorkerMessage)
+    })
+  }
+
   private async stopWorker(): Promise<void> {
     const worker = this.worker
     this.worker = undefined
@@ -216,6 +294,40 @@ export class TinyAsrPreparation extends EventEmitter {
       this.pending.set(id, { resolve, reject })
       worker.postMessage({ type: 'transcribe', id, language, pcm } satisfies TranscribeMessage)
     })
+  }
+
+  /** Stream one live float32 recording through one TinyASR session. */
+  async *transcribeLive(
+    chunks: AsyncIterable<Float32Array>,
+    language: string,
+    signal: AbortSignal,
+  ): AsyncIterable<Pick<VoiceLiveTranscript, 'text' | 'preview' | 'language' | 'final'>> {
+    const pack = packForLanguage(language)
+    if (pack === undefined) throw new PreparationError('integrity', `Unsupported language ${language}`)
+    await this.preparePack(pack, signal)
+    const worker = this.worker
+    if (worker === undefined) throw new PreparationError('unknown', 'TinyASR worker is not running')
+    const id = ++this.nextRequestId
+    const transcript = new LiveTranscript()
+    let previousPreview = ''
+    let finished = false
+    try {
+      await this.waitForStreamResponse(worker, id, 'stream-ready', signal, { type: 'stream-start', id, language })
+      for await (const pcm of chunks) {
+        const response = await this.waitForStreamResponse(worker, id, 'stream-partial', signal, { type: 'stream-push', id, pcm })
+        if (response.type !== 'stream-partial') throw new PreparationError('unknown', 'TinyASR returned an invalid live response')
+        const update = transcript.apply(response.events, false)
+        if (update.text === '' && update.preview === previousPreview) continue
+        previousPreview = update.preview
+        yield { ...update, language: response.language, final: false }
+      }
+      const response = await this.waitForStreamResponse(worker, id, 'stream-finished', signal, { type: 'stream-finish', id })
+      if (response.type !== 'stream-finished') throw new PreparationError('unknown', 'TinyASR returned an invalid final response')
+      finished = true
+      yield { ...transcript.apply(response.events, true), language: response.language, final: true }
+    } finally {
+      if (!finished) worker.postMessage({ type: 'stream-cancel', id } satisfies StreamCancelMessage)
+    }
   }
 
   /** Cancel the running preparation and release the worker. */

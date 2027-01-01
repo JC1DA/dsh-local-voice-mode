@@ -1,10 +1,18 @@
 /** Composer voice input control. */
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { InputActions, TokenSpan } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { InputActions } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteResult, RemoteStreamHandle } from '@deepseek-ai/dsh-typert-protocol'
-import type { VoiceCatalog, VoiceSelectionPatch, VoiceTranscript, VoiceTranscriptionRequest } from '../shared/types.ts'
+import type {
+  VoiceCatalog,
+  VoiceLiveAudioChunk,
+  VoiceLiveTranscript,
+  VoiceLiveTranscriptionRequest,
+  VoiceSelectionPatch,
+  VoiceTranscript,
+  VoiceTranscriptionRequest,
+} from '../shared/types.ts'
 import { LANGUAGES } from '../shared/languages.ts'
 import { Recording, RecordingError, audioBase64, encodeWave } from './audio.ts'
 import { SilenceDetector, DEFAULT_SILENCE_OPTIONS } from './silence.ts'
@@ -15,6 +23,7 @@ export interface VoiceActions {
   catalog(): Promise<RemoteResult<VoiceCatalog>>
   follow(signal: AbortSignal): RemoteStreamHandle<VoiceCatalog, never>
   transcribe(request: VoiceTranscriptionRequest, signal: AbortSignal): Promise<RemoteResult<VoiceTranscript>>
+  transcribeLive(request: VoiceLiveTranscriptionRequest, signal: AbortSignal): RemoteStreamHandle<VoiceLiveTranscript, VoiceLiveAudioChunk>
   prepare(): Promise<RemoteResult<void>>
   cancelPreparation(): Promise<RemoteResult<void>>
   configure(patch: VoiceSelectionPatch): Promise<RemoteResult<void>>
@@ -28,7 +37,7 @@ export interface VoiceInputProps {
   readonly onActiveChange: (active: boolean) => void
   readonly t: TranslateNS<typeof NS>
   readonly voice: VoiceActions
-  readonly createRecording?: (onLevel: (rms: number) => void) => Recording
+  readonly createRecording?: (onLevel: (rms: number) => void, onSamples?: (samples: Float32Array) => void) => Recording
 }
 
 /** Recording state machine phases. */
@@ -36,8 +45,6 @@ export type VoicePhase = 'idle' | 'requesting' | 'recording' | 'transcribing' | 
 
 /** Minimum recording duration before the silence window can stop it. */
 const MIN_RECORDING_SECONDS = 0.5
-/** Default maximum recording duration when the catalog has not arrived. */
-const DEFAULT_MAX_DURATION_SECONDS = 120
 
 /** Render the language picker and microphone button, or the active recording state. */
 export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, t, voice, createRecording }: VoiceInputProps): React.JSX.Element {
@@ -47,13 +54,16 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, t,
   const [silenceSeconds, setSilenceSeconds] = useState(1.5)
   const [catalog, setCatalog] = useState<VoiceCatalog | undefined>()
   const [error, setError] = useState<string | undefined>()
-  const [pending, setPending] = useState<string | undefined>()
   const [recordingSeconds, setRecordingSeconds] = useState(0)
   const [level, setLevel] = useState(0)
   const recordingRef = useRef<Recording | undefined>(undefined)
   const controllerRef = useRef<AbortController | undefined>(undefined)
   const streamRef = useRef<RemoteStreamHandle<VoiceCatalog, never> | undefined>(undefined)
-  const spanRef = useRef<TokenSpan | undefined>(undefined)
+  const liveStreamRef = useRef<RemoteStreamHandle<VoiceLiveTranscript, VoiceLiveAudioChunk> | undefined>(undefined)
+  const liveCompletionRef = useRef<Promise<void> | undefined>(undefined)
+  const liveCompletionResolveRef = useRef<(() => void) | undefined>(undefined)
+  const liveErrorRef = useRef<unknown>(undefined)
+  const liveDraftRevisionRef = useRef<number | undefined>(undefined)
   const detectorRef = useRef<SilenceDetector | undefined>(undefined)
   const stopRef = useRef<(() => void) | undefined>(undefined)
   const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
@@ -84,6 +94,9 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, t,
   useEffect(() => {
     return () => {
       controllerRef.current?.abort()
+      liveStreamRef.current?.dispose()
+      liveStreamRef.current = undefined
+      liveCompletionResolveRef.current?.()
       if (timerRef.current !== undefined) clearInterval(timerRef.current)
       void recordingRef.current?.dispose()
       recordingRef.current = undefined
@@ -98,10 +111,9 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, t,
   const stopRecording = useCallback(async () => {
     const recording = recordingRef.current
     const controller = controllerRef.current
-    const span = spanRef.current
-    if (recording === undefined || controller === undefined) return
+    const liveStream = liveStreamRef.current
+    if (recording === undefined || controller === undefined || liveStream === undefined) return
     recordingRef.current = undefined
-    controllerRef.current = undefined
     stopRef.current = undefined
     if (timerRef.current !== undefined) {
       clearInterval(timerRef.current)
@@ -109,53 +121,61 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, t,
     }
     setPhase('transcribing')
     try {
-      const samples = await recording.stop(catalog?.maxDurationSeconds ?? DEFAULT_MAX_DURATION_SECONDS)
-      const bytes = encodeWave(samples)
-      const result = await voice.transcribe({ audioBase64: audioBase64(bytes), language }, controller.signal)
-      if (!result.ok) {
-        setError(result.error.message)
-        setPhase('feedback')
-        return
-      }
-      const transcript = result.value
-      if (transcript.text.trim() === '') {
-        setError('empty')
-        setPhase('feedback')
-        return
-      }
-      setPending(transcript.text)
-      setPhase('feedback')
-      if (autoSend && span !== undefined) {
-        if (inputActions.insertText(transcript.text, span)) {
-          inputActions.submit()
-          setPending(undefined)
-        } else {
-          setError('stale')
-        }
-      }
+      await recording.stopLive()
+      if (liveStreamRef.current !== liveStream) return
+      if (liveErrorRef.current !== undefined) throw liveErrorRef.current
+      liveStream.end()
+      await liveCompletionRef.current
+      if (liveStreamRef.current !== liveStream) return
+      if (liveErrorRef.current !== undefined) throw liveErrorRef.current
+      if (controller.signal.aborted) return
+      const revision = liveDraftRevisionRef.current
+      if (revision === undefined) throw new Error('empty')
+      if (inputActions.captureInsertion().draftRev !== revision) throw new Error('stale')
+      if (autoSend) inputActions.submit()
+      setError(undefined)
+      setPhase('idle')
+      onActiveChange(false)
     } catch (transcriptionError) {
-      if (controller.signal.aborted) {
-        setPhase('idle')
-        return
-      }
-      setError(transcriptionError instanceof Error ? transcriptionError.message : String(transcriptionError))
+      if (liveStreamRef.current !== liveStream) return
+      const error = liveErrorRef.current ?? transcriptionError
+      setError(error instanceof Error ? error.message : String(error))
       setPhase('feedback')
+      onActiveChange(false)
     } finally {
+      if (liveStreamRef.current === liveStream) {
+        liveStream.dispose()
+        liveStreamRef.current = undefined
+        controllerRef.current = undefined
+        liveCompletionRef.current = undefined
+        liveCompletionResolveRef.current = undefined
+      }
       await recording.dispose()
     }
-  }, [catalog?.maxDurationSeconds, voice, language, autoSend, inputActions])
+  }, [autoSend, inputActions, onActiveChange])
 
   const startRecording = useCallback(async () => {
     if (phase !== 'idle' || locked) return
-    const span = inputActions.captureInsertion()
-    spanRef.current = span
     const controller = new AbortController()
+    let insertion = inputActions.captureInsertion()
     controllerRef.current = controller
     const detector = new SilenceDetector({ ...DEFAULT_SILENCE_OPTIONS, silenceSeconds, minRecordingSeconds: MIN_RECORDING_SECONDS })
     detectorRef.current = detector
-    const recording = (createRecording ?? ((onLevel) => new Recording(() => {}, '', onLevel)))((rms) => {
+    liveErrorRef.current = undefined
+    liveDraftRevisionRef.current = undefined
+    const recording = (createRecording ?? ((onLevel, onSamples) => new Recording(() => {}, '', onLevel, onSamples)))((rms) => {
       setLevel(rms)
       if (detector.feed(rms)) stopRef.current?.()
+    }, (samples) => {
+      const liveStream = liveStreamRef.current
+      if (liveStream === undefined || controller.signal.aborted) return
+      try {
+        liveStream.send({ audioBase64: audioBase64(encodeWave(samples)) })
+      } catch (error) {
+        liveErrorRef.current = error
+        controller.abort()
+        stopRef.current?.()
+      }
     })
     recordingRef.current = recording
     setPhase('requesting')
@@ -166,8 +186,13 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, t,
         void stopRecording()
       })
     } catch (recordingError) {
+      if (controller.signal.aborted) return
+      controller.abort()
+      liveStreamRef.current?.dispose()
+      liveStreamRef.current = undefined
       recordingRef.current = undefined
       controllerRef.current = undefined
+      liveCompletionResolveRef.current?.()
       onActiveChange(false)
       setError(recordingError instanceof RecordingError ? recordingError.kind : 'unavailable')
       setPhase('feedback')
@@ -175,20 +200,56 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, t,
     }
     if (controller.signal.aborted) {
       await recording.dispose()
-      recordingRef.current = undefined
-      controllerRef.current = undefined
-      onActiveChange(false)
       return
     }
+    const liveStream = voice.transcribeLive({ language }, controller.signal)
+    liveStreamRef.current = liveStream
+    const completion = Promise.withResolvers<void>()
+    liveCompletionRef.current = completion.promise
+    liveCompletionResolveRef.current = completion.resolve
     setPhase('recording')
     setRecordingSeconds(0)
     const startedAt = Date.now()
     timerRef.current = setInterval(() => setRecordingSeconds((Date.now() - startedAt) / 1000), 100)
     stopRef.current = () => { void stopRecording() }
-  }, [phase, locked, inputActions, silenceSeconds, createRecording, onActiveChange, stopRecording])
+    void (async () => {
+      try {
+        let finished = false
+        let visibleText = ''
+        for await (const update of liveStream) {
+          if (controller.signal.aborted || liveStreamRef.current !== liveStream || finished) return
+          finished = update.final
+          if (inputActions.captureInsertion().draftRev !== insertion.draftRev) throw new Error('stale')
+          const nextText = update.preview ?? visibleText + update.text
+          if (nextText === visibleText) continue
+          const extendsPreview = visibleText !== '' && nextText.startsWith(visibleText)
+          const span = extendsPreview ? { ...insertion, start: insertion.end } : insertion
+          const replacement = extendsPreview ? nextText.slice(visibleText.length) : nextText
+          if (!inputActions.insertText(replacement, span)) throw new Error('stale')
+          visibleText = nextText
+          await Promise.resolve()
+          if (controller.signal.aborted || liveStreamRef.current !== liveStream) return
+          const { draftRev } = inputActions.captureInsertion()
+          insertion = { start: insertion.start, end: insertion.start + visibleText.length, draftRev }
+          liveDraftRevisionRef.current = visibleText.trim() ? draftRev : undefined
+        }
+        if (!finished) throw new Error('interrupted')
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          liveErrorRef.current = error
+          controller.abort()
+          stopRef.current?.()
+        }
+      } finally {
+        completion.resolve()
+      }
+    })()
+  }, [phase, locked, inputActions, silenceSeconds, createRecording, onActiveChange, stopRecording, voice, language])
 
   const cancelRecording = useCallback(() => {
     controllerRef.current?.abort()
+    liveStreamRef.current?.dispose()
+    liveStreamRef.current = undefined
     stopRef.current = undefined
     if (timerRef.current !== undefined) {
       clearInterval(timerRef.current)
@@ -197,6 +258,11 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, t,
     void recordingRef.current?.dispose()
     recordingRef.current = undefined
     controllerRef.current = undefined
+    liveCompletionResolveRef.current?.()
+    liveCompletionRef.current = undefined
+    liveCompletionResolveRef.current = undefined
+    liveErrorRef.current = undefined
+    liveDraftRevisionRef.current = undefined
     setPhase('idle')
     setError(undefined)
     setRecordingSeconds(0)
@@ -204,23 +270,9 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, t,
     onActiveChange(false)
   }, [onActiveChange])
 
-  const insertPending = useCallback(() => {
-    if (pending === undefined) return
-    const span = inputActions.captureInsertion()
-    if (inputActions.insertText(pending, span)) {
-      setPending(undefined)
-      setPhase('idle')
-      setError(undefined)
-      onActiveChange(false)
-    } else {
-      setError('insertStale')
-    }
-  }, [pending, inputActions, onActiveChange])
-
   const retry = useCallback(() => {
     setPhase('idle')
     setError(undefined)
-    setPending(undefined)
     setRecordingSeconds(0)
     setLevel(0)
     onActiveChange(false)
@@ -304,8 +356,7 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, t,
 
   return (
     <div style={styles.row}>
-      <span role="status">{error !== undefined ? translateError(error) : pending ?? ''}</span>
-      {pending !== undefined ? <button type="button" aria-label={t('insert')} onClick={insertPending} style={styles.button}>{t('insert')}</button> : null}
+      <span role="status">{error !== undefined ? translateError(error) : ''}</span>
       <button type="button" aria-label={t('retry')} onClick={retry} style={styles.button}>{t('retry')}</button>
     </div>
   )

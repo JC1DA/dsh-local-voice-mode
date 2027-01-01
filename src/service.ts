@@ -5,7 +5,15 @@ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typer
 import type {} from '@deepseek-ai/dsh-settings'
 import { Config } from './config.ts'
 import { LANGUAGES, languageByCode } from './shared/languages.ts'
-import type { VoiceCatalog, VoiceSelectionPatch, VoiceTranscript, VoiceTranscriptionRequest } from './shared/types.ts'
+import type {
+  VoiceCatalog,
+  VoiceLiveAudioChunk,
+  VoiceLiveTranscript,
+  VoiceSelectionPatch,
+  VoiceTranscript,
+  VoiceTranscriptionRequest,
+  VoiceLiveTranscriptionRequest,
+} from './shared/types.ts'
 import { TinyAsrPreparation } from './runtime/preparation.ts'
 import { PreparationError } from './runtime/download.ts'
 import { decodeWav } from './runtime/wav.ts'
@@ -189,6 +197,64 @@ export class VoiceModeService extends TypertRemoteService {
       return { text: result.text, audioSeconds: decoded.audioSeconds, inferenceSeconds }
     } catch (error) {
       signal.throwIfAborted()
+      const reason = error instanceof Error ? error.message : String(error)
+      if (error instanceof PreparationError) throw new RemoteError('voice/transcription-failed', reason, { reason: error.reason })
+      throw new RemoteError('voice/transcription-failed', reason, { reason: 'unknown' })
+    }
+  }
+
+  /** Transcribe canonical PCM16 WAV chunks while the recording continues. */
+  @Remote({ mode: 'stream' })
+  async *transcribeLive(request: VoiceLiveTranscriptionRequest, signal: AbortSignal): AsyncIterable<VoiceLiveTranscript> {
+    signal.throwIfAborted()
+    const language = languageByCode(request.language) === undefined ? this.config.language.get() : request.language
+    const invocation = this.ctx.invocation
+    if (invocation === undefined) throw new Error('Live transcription requires a Remote invocation')
+    const uplink = invocation.uplink<VoiceLiveAudioChunk>()
+    const maxAudioBytes = this.config.maxAudioBytes
+    const maxDurationSeconds = this.config.maxDurationSeconds
+    let totalAudioBytes = 0
+    let totalAudioSeconds = 0
+    const startedAt = performance.now()
+    const chunks = (async function* (): AsyncIterable<Float32Array> {
+      for await (const chunk of uplink) {
+        signal.throwIfAborted()
+        const encoded = chunk.audioBase64
+        if (encoded.length > Math.ceil(maxAudioBytes / 3) * 4) {
+          throw new RemoteError('voice/invalid-audio', 'Audio is invalid or exceeds the configured byte limit', { reason: 'encoding-or-size' })
+        }
+        const audio = Buffer.from(encoded, 'base64')
+        if (audio.toString('base64') !== encoded) {
+          throw new RemoteError('voice/invalid-audio', 'Audio must use canonical base64 encoding', { reason: 'canonical-base64' })
+        }
+        totalAudioBytes += audio.length
+        if (totalAudioBytes > maxAudioBytes) {
+          throw new RemoteError('voice/invalid-audio', 'Audio exceeds the configured byte limit', { reason: 'byte-limit' })
+        }
+        let decoded: ReturnType<typeof decodeWav>
+        try {
+          decoded = decodeWav(audio, maxDurationSeconds)
+        } catch (error) {
+          throw new RemoteError('voice/invalid-audio', error instanceof Error ? error.message : String(error), { reason: 'invalid-wav' })
+        }
+        totalAudioSeconds += decoded.audioSeconds
+        if (totalAudioSeconds > maxDurationSeconds) {
+          throw new RemoteError('voice/invalid-audio', 'Audio exceeds the configured duration limit', { reason: 'duration-limit' })
+        }
+        yield decoded.samples
+      }
+    })()
+    try {
+      for await (const piece of this.preparation.transcribeLive(chunks, language, signal)) {
+        yield {
+          ...piece,
+          audioSeconds: totalAudioSeconds,
+          ...(piece.final ? { inferenceSeconds: (performance.now() - startedAt) / 1000 } : {}),
+        }
+      }
+    } catch (error) {
+      signal.throwIfAborted()
+      if (error instanceof RemoteError) throw error
       const reason = error instanceof Error ? error.message : String(error)
       if (error instanceof PreparationError) throw new RemoteError('voice/transcription-failed', reason, { reason: error.reason })
       throw new RemoteError('voice/transcription-failed', reason, { reason: 'unknown' })

@@ -35,6 +35,7 @@ ds_voice_mode/
 │   │   ├── verify.ts
 │   │   ├── wav.ts
 │   │   ├── wasm.ts
+│   │   ├── transcript.ts
 │   │   ├── worker.ts
 │   │   ├── download.ts
 │   │   └── preparation.ts

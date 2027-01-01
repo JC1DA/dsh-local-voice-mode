@@ -29,9 +29,9 @@ The first version is implemented. The package builds, packs, and installs into a
 ## Features
 
 - **Language choice.** The user selects one language from the TinyASR language list. The choice persists between sessions.
-- **Microphone button.** The button sits in the composer toolbar. Clicking it starts recording. Clicking Stop ends recording and transcribes the audio.
+- **Live transcription.** The button sits in the composer toolbar. The composer shows words while the user speaks. TinyASR can correct these words in place.
 - **Enter to send.** The transcript enters the composer draft. The host composer sends the draft when the user presses Enter.
-- **Silence auto-send.** An optional switch ends recording after a set number of seconds of silence. The plugin transcribes the audio and submits the draft. The user sets the silence window.
+- **Silence auto-send.** An optional switch ends recording after a set number of seconds of silence. The plugin finishes the live stream and submits the draft. The user sets the silence window.
 - **Local inference.** The Host runs TinyASR in a worker thread. Audio stays on the Host machine.
 - **Cancellation.** Escape, Cancel, page hide, and session changes stop recording and release the microphone.
 
@@ -49,14 +49,13 @@ The Host and Client share one package. The package manifest declares both the bu
 ### Recording flow
 
 1. The user picks a language and clicks the microphone button.
-2. The browser asks for microphone access. The plugin captures audio with `MediaRecorder`.
-3. Web Audio resamples the audio to 16 kHz mono float32. The plugin measures the RMS level.
-4. The user clicks Stop, or the silence window expires.
-5. The plugin encodes the recording as PCM16 WAV and sends it to the Host as base64.
-6. The Host validates the WAV, loads the selected TinyASR model pack, and transcribes the audio.
-7. The Host returns the text, the audio duration, and the inference duration.
-8. The Client inserts the text into the composer draft.
-9. If auto-send is on, the Client submits the draft. If auto-send is off, the user presses Enter.
+2. The browser asks for microphone access. The plugin captures short PCM frames and measures the RMS level.
+3. Web Audio resamples each frame to 16 kHz mono float32.
+4. The plugin encodes each frame as a canonical PCM16 WAV and sends it to the Host as base64.
+5. The Host validates each WAV and feeds each chunk once to one TinyASR session in the selected language.
+6. The Host separates words with spaces unless TinyASR marks a join or line break. The Client updates the dictated range.
+7. Stop or silence ends the session. The Client applies the final correction to the same range.
+8. If auto-send is on, the Client submits the draft. If auto-send is off, the user presses Enter.
 
 ```mermaid
 sequenceDiagram
@@ -67,13 +66,20 @@ sequenceDiagram
     U->>C: Pick language, click microphone
     C->>U: Request microphone access
     U->>C: Allow access
-    C->>C: Capture audio, measure RMS
+    C->>C: Capture PCM frames, measure RMS
+    loop While speaking
+        C->>H: transcribeLive(base64 WAV chunk, language)
+        H->>W: Decode and push chunk
+        W->>H: Word events
+        H->>C: Updated preview and new confirmed words
+        C->>C: Update dictated range
+    end
     U->>C: Click Stop, or silence expires
-    C->>H: transcribe(base64 WAV, language)
-    H->>W: Load model pack, decode WAV
-    W->>H: Text, audio seconds, inference seconds
-    H->>C: Transcript
-    C->>C: Insert text into draft
+    C->>H: End live stream
+    H->>W: Finish session
+    W->>H: Final word events
+    H->>C: Final preview
+    C->>C: Apply any last correction
     alt Auto-send on
         C->>C: Submit draft
     else Auto-send off
@@ -125,14 +131,15 @@ The plugin uses the host composer for sending. It does not bypass the composer s
 - **Manual send.** The plugin inserts the transcript into the draft. The user reviews it and presses Enter. The host composer submits the draft.
 - **Automatic send.** The plugin inserts the transcript and calls the composer `submit()` action. The host composer runs the same adjudication as a manual send.
 
-If the draft changed during transcription, insertion fails. The plugin keeps the transcript pending and offers Insert and Discard. Automatic send does not fire on a failed insertion.
+The Client updates the dictated text at the initial selection. Identical previews leave the draft unchanged.
+If you edit the draft, the next update stops dictation and prevents auto-send. Cancel keeps the visible text.
 
 ## Requirements
 
 - DeepSeek Harness 0.4.1-alpha.1 through stable 0.4.x. The bundle declares its range in `engines.dsh`.
 - Node 24.22.3 or newer, or Node 26.13.1 or newer.
 - pnpm 11.28.5 for development.
-- A browser with Web Audio, `MediaRecorder`, and WebAssembly support.
+- A browser with Web Audio, ScriptProcessorNode, and WebAssembly support.
 - Microphone access over HTTPS or loopback. The operating system must grant microphone permission.
 - About 100–120 MiB of free RAM for one loaded model.
 - Disk space for one model pack, Silero VAD, and the paragraph asset.
@@ -198,7 +205,7 @@ The language picker and the auto-send switch sit beside the microphone button. T
 3. Pick a language in the composer toolbar.
 4. Click the microphone button.
 5. Allow microphone access when the browser asks.
-6. Speak. The level meter shows the measured audio level.
+6. Speak. Check the live words in the draft. TinyASR can revise them as you speak.
 7. Click Stop, or wait for the silence window.
 8. Review the transcript in the composer draft.
 9. Press Enter to send the draft.
@@ -256,6 +263,7 @@ ds_voice_mode/
 │   │   ├── verify.ts
 │   │   ├── wav.ts
 │   │   ├── wasm.ts
+│   │   ├── transcript.ts
 │   │   ├── worker.ts
 │   │   ├── download.ts
 │   │   └── preparation.ts
@@ -310,7 +318,10 @@ export interface VoiceSelectionPatch {
 }
 ```
 
-The Remote namespace is `voice`. The methods are `catalog`, `follow`, `transcribe`, `prepare`, `cancelPreparation`, and `configure`. `follow` is a stream. The other methods are direct calls.
+The Remote namespace is `voice`. The methods are `catalog`, `follow`, `transcribe`, `transcribeLive`, `prepare`, `cancelPreparation`, and `configure`. `follow` and `transcribeLive` are streams. The other methods are direct calls.
+
+The live result includes newly confirmed `text` and an optional `preview` of the whole recording.
+Clients that use `preview` ignore `text` for that update. See the [Host contract](docs/host-contract.md#remote-methods).
 
 The service owns one TinyASR provider. It does not build a provider registry. A second provider can join later through the same interface.
 
@@ -322,7 +333,9 @@ The worker calls these TinyASR C API functions:
 
 - `tinyasr_load` loads the model pack and Silero VAD from memory.
 - `tinyasr_set_para` loads the optional paragraph model.
-- `tinyasr_file_new` starts one file transcription with one language code.
+- `tinyasr_session_new` starts live recognition in the selected language.
+- `tinyasr_session_push` and `tinyasr_session_finish` return word events. `tinyasr_session_free` releases the session.
+- `tinyasr_file_new` starts transcription of a complete recording.
 - `tinyasr_file_push` feeds PCM float32 chunks.
 - `tinyasr_file_finish` ends the audio.
 - `tinyasr_file_next` drains text pieces until it returns `NULL`.
@@ -337,8 +350,8 @@ The bundle ships the WebAssembly build at a pinned TinyASR commit. It downloads 
 
 The Client component registers in the `conversation.input.activity` slot. The slot props provide `sessionId`, `inputActions`, `locked`, and `onActiveChange`. The component uses these props:
 
-- `inputActions.captureInsertion()` captures the draft revision before recording.
-- `inputActions.insertText(text, span)` inserts the transcript in one undo step.
+- `inputActions.captureInsertion()` captures the initial selection and checks the draft revision for subsequent updates.
+- `inputActions.insertText(text, span)` extends or replaces the dictated text in one undo step.
 - `inputActions.submit()` submits the draft for automatic sending.
 - `onActiveChange(expanded)` tells the composer to reserve space for the recording toolbar.
 
@@ -348,7 +361,7 @@ The component owns these states:
 - `requesting`: microphone permission request.
 - `recording`: level meter, Cancel, and Stop.
 - `transcribing`: status message.
-- `feedback`: error message, retry, Insert, and Discard.
+- `feedback`: error message and retry.
 
 The component uses the host theme tokens and the Client locale service. It does not import host UI packages as modules. It does not write DOM outside its own component.
 
@@ -449,7 +462,7 @@ Verify these behaviors before reporting a task done:
 - The transcript enters the draft.
 - Enter sends the draft.
 - Auto-send submits the draft.
-- A draft conflict keeps the transcript pending.
+- A failed live insertion ends the stream and shows an error.
 - A session switch cancels recording.
 - The plugin releases the microphone on unmount.
 - The plugin releases the worker on disposal.
@@ -464,7 +477,7 @@ The plugin has no cloud provider. It does not send audio to DeepSeek or any othe
 
 ### Host-side WebAssembly
 
-The plugin runs TinyASR in a Host worker thread. The browser sends one complete recording. The Host owns the model cache and the inference queue. This keeps model files on the Host disk. It also keeps inference off the browser main thread.
+The plugin runs TinyASR in a Host worker thread. The browser sends canonical WAV chunks during one recording. The Host owns the model cache and the inference queue. This keeps model files on the Host disk. It also keeps inference off the browser main thread.
 
 The native C API is a fallback for platforms that cannot run the WebAssembly build. The first implementation targets the WebAssembly build.
 
@@ -490,7 +503,7 @@ The plugin does not depend on the experimental speech-to-text packages. Those pa
 - Inference runs on the CPU. The plugin has no GPU acceleration.
 - A loaded model uses about 100–120 MiB of RAM. The multi-threaded WebAssembly build allows a 1 GiB memory limit.
 - Model packs are 30–38 MiB gzipped each. The plugin downloads one pack at a time.
-- The plugin transcribes after recording ends. It does not show streaming captions.
+- The plugin inserts TinyASR text pieces while the recording continues. It does not provide a separate caption panel.
 - The plugin has no wake word, speech synthesis, or cloud fallback.
 - Browser microphone access requires HTTPS or loopback.
 - The plugin targets DSH 0.4.1-alpha.1 through stable 0.4.x. DSH 0.3.0-rc.4 is unsupported.

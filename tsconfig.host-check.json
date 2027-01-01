@@ -13,6 +13,7 @@
     "tests/audio.spec.ts",
     "tests/silence.spec.ts",
     "tests/languages.spec.ts",
+    "tests/live-transcription.spec.ts",
     "tests/manifest.spec.ts",
     "tests/wav.spec.ts"
   ]

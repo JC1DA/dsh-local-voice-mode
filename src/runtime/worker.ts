@@ -1,6 +1,7 @@
 /** Worker thread that owns the TinyASR model and runs inference off the main loop. */
 import { readFileSync } from 'node:fs'
 import { parentPort } from 'node:worker_threads'
+import { appendWords, type SessionEvent, type TimedWord } from './transcript.ts'
 import { loadShippedWasm, type WasmMemory } from './wasm.ts'
 
 interface InitMessage {
@@ -16,10 +17,28 @@ interface TranscribeMessage {
   readonly language: string
   readonly pcm: Float32Array
 }
+interface StreamStartMessage {
+  readonly type: 'stream-start'
+  readonly id: number
+  readonly language: string
+}
+interface StreamPushMessage {
+  readonly type: 'stream-push'
+  readonly id: number
+  readonly pcm: Float32Array
+}
+interface StreamFinishMessage {
+  readonly type: 'stream-finish'
+  readonly id: number
+}
+interface StreamCancelMessage {
+  readonly type: 'stream-cancel'
+  readonly id: number
+}
 interface DisposeMessage {
   readonly type: 'dispose'
 }
-type WorkerMessage = InitMessage | TranscribeMessage | DisposeMessage
+type WorkerMessage = InitMessage | TranscribeMessage | StreamStartMessage | StreamPushMessage | StreamFinishMessage | StreamCancelMessage | DisposeMessage
 interface ReadyMessage {
   readonly type: 'ready'
 }
@@ -29,19 +48,37 @@ interface ResultMessage {
   readonly text: string
   readonly language: string
 }
+interface StreamReadyMessage {
+  readonly type: 'stream-ready'
+  readonly id: number
+}
+interface StreamPartialMessage {
+  readonly type: 'stream-partial'
+  readonly id: number
+  readonly events: readonly SessionEvent[]
+  readonly language: string
+}
+interface StreamFinishedMessage {
+  readonly type: 'stream-finished'
+  readonly id: number
+  readonly events: readonly SessionEvent[]
+  readonly language: string
+}
 interface ErrorMessage {
   readonly type: 'error'
   readonly id?: number
   readonly message: string
 }
-type WorkerResponse = ReadyMessage | ResultMessage | ErrorMessage
+type WorkerResponse = ReadyMessage | ResultMessage | StreamReadyMessage | StreamPartialMessage | StreamFinishedMessage | ErrorMessage
 
 let memory: WasmMemory | undefined
 let models = 0
 let beam = 1
 let disposed = false
+const sessions = new Map<number, number>()
 
 const ERROR_BUFFER_BYTES = 512
+const LOW_CPU_DISABLED = 0
 
 function post(response: WorkerResponse): void {
   parentPort?.postMessage(response)
@@ -76,30 +113,34 @@ async function initialize(message: InitMessage): Promise<void> {
   post({ type: 'ready' })
 }
 
-function drainEvents(file: number): string {
+function drainWords(file: number, text: string): string {
   if (memory === undefined) throw new Error('TinyASR is not initialized')
-  let text = ''
   for (;;) {
     const pointer = memory.exports.tinyasr_file_next(file)
     if (pointer === 0) break
-    const events = JSON.parse(memory.readString(pointer)) as Array<{ readonly text?: unknown }>
-    for (const event of events) if (typeof event.text === 'string') text += event.text
+    const words = JSON.parse(memory.readString(pointer)) as TimedWord[]
+    text = appendWords(text, words)
   }
   return text
 }
 
 function transcribe(message: TranscribeMessage): void {
+  const result = transcribePcm(message.language, message.pcm)
+  post({ type: 'result', id: message.id, text: result.text, language: result.language })
+}
+
+function transcribePcm(language: string, pcm: Float32Array): { readonly text: string; readonly language: string } {
   if (memory === undefined || models === 0) throw new Error('TinyASR is not initialized')
-  const [langPointer, langLength] = memory.writeString(message.language)
-  const [errPointer, errLength] = memory.writeString('')
+  const [langPointer, langLength] = memory.writeString(language)
+  const [errPointer, errLength] = memory.writeBytes(new Uint8Array(ERROR_BUFFER_BYTES))
   let file = 0
   try {
     file = memory.exports.tinyasr_file_new(models, langPointer, beam, errPointer, errLength)
     if (file === 0) throw new Error(`tinyasr_file_new failed: ${memory.readString(errPointer)}`)
     const chunkSize = 80000
     let text = ''
-    for (let offset = 0; offset < message.pcm.length; offset += chunkSize) {
-      const chunk = message.pcm.subarray(offset, offset + chunkSize)
+    for (let offset = 0; offset < pcm.length; offset += chunkSize) {
+      const chunk = pcm.subarray(offset, offset + chunkSize)
       const bytes = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)
       const [pcmPointer, pcmLength] = memory.writeBytes(bytes)
       try {
@@ -107,12 +148,12 @@ function transcribe(message: TranscribeMessage): void {
       } finally {
         memory.dealloc(pcmPointer, pcmLength)
       }
-      text += drainEvents(file)
+      text = drainWords(file, text)
     }
     memory.exports.tinyasr_file_finish(file)
-    text += drainEvents(file)
+    text = drainWords(file, text)
     const languagePointer = memory.exports.tinyasr_file_lang(file)
-    post({ type: 'result', id: message.id, text: text.trim(), language: memory.readString(languagePointer) })
+    return { text: text.trim(), language: memory.readString(languagePointer) }
   } finally {
     if (file !== 0) memory.exports.tinyasr_file_free(file)
     memory.dealloc(langPointer, langLength)
@@ -120,9 +161,62 @@ function transcribe(message: TranscribeMessage): void {
   }
 }
 
+function startStream(message: StreamStartMessage): void {
+  if (memory === undefined || models === 0) throw new Error('TinyASR is not initialized')
+  const [languagePointer, languageLength] = memory.writeString(message.language)
+  const [errorPointer, errorLength] = memory.writeBytes(new Uint8Array(ERROR_BUFFER_BYTES))
+  try {
+    const session = memory.exports.tinyasr_session_new(
+      models, languagePointer, memory.exports.tinyasr_clock(), beam, LOW_CPU_DISABLED, errorPointer, errorLength,
+    )
+    if (session === 0) throw new Error(`tinyasr_session_new failed: ${memory.readString(errorPointer)}`)
+    sessions.set(message.id, session)
+    post({ type: 'stream-ready', id: message.id })
+  } finally {
+    memory.dealloc(languagePointer, languageLength)
+    memory.dealloc(errorPointer, errorLength)
+  }
+}
+
+function processStream(message: StreamPushMessage | StreamFinishMessage): void {
+  if (memory === undefined) throw new Error('TinyASR is not initialized')
+  const session = sessions.get(message.id)
+  if (session === undefined) throw new Error('TinyASR stream is not initialized')
+  try {
+    const language = memory.readString(memory.exports.tinyasr_session_lang(session))
+    if (message.type === 'stream-finish') {
+      const pointer = memory.exports.tinyasr_session_finish(session)
+      const events = JSON.parse(memory.readString(pointer)) as SessionEvent[]
+      post({ type: 'stream-finished', id: message.id, events, language })
+      freeSession(message.id)
+      return
+    }
+    const { pcm } = message
+    const [pcmPointer, pcmLength] = memory.writeBytes(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength))
+    try {
+      const pointer = memory.exports.tinyasr_session_push(session, pcmPointer, pcm.length)
+      const events = JSON.parse(memory.readString(pointer)) as SessionEvent[]
+      post({ type: 'stream-partial', id: message.id, events, language })
+    } finally {
+      memory.dealloc(pcmPointer, pcmLength)
+    }
+  } catch (error) {
+    freeSession(message.id)
+    throw error
+  }
+}
+
+function freeSession(id: number): void {
+  const session = sessions.get(id)
+  if (session === undefined) return
+  sessions.delete(id)
+  memory?.exports.tinyasr_session_free(session)
+}
+
 function dispose(): void {
   if (disposed) return
   disposed = true
+  for (const id of sessions.keys()) freeSession(id)
   if (memory !== undefined && models !== 0) memory.exports.tinyasr_free(models)
   models = 0
 }
@@ -136,6 +230,20 @@ parentPort?.on('message', (message: WorkerMessage) => {
     } catch (error: unknown) {
       post({ type: 'error', id: message.id, message: errorText(error) })
     }
+  } else if (message.type === 'stream-start') {
+    try {
+      startStream(message)
+    } catch (error: unknown) {
+      post({ type: 'error', id: message.id, message: errorText(error) })
+    }
+  } else if (message.type === 'stream-push' || message.type === 'stream-finish') {
+    try {
+      processStream(message)
+    } catch (error: unknown) {
+      post({ type: 'error', id: message.id, message: errorText(error) })
+    }
+  } else if (message.type === 'stream-cancel') {
+    freeSession(message.id)
   } else {
     dispose()
     parentPort?.close()

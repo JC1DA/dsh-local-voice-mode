@@ -22,6 +22,12 @@ The service owns one `TinyAsrPreparation`. The preparation owns the model cache,
 | `prepare` | direct | none | `void` |
 | `cancelPreparation` | direct | none | `void` |
 | `transcribe` | direct | `VoiceTranscriptionRequest`, `AbortSignal` | `VoiceTranscript` |
+| `transcribeLive` | stream | `VoiceLiveTranscriptionRequest`, `VoiceLiveAudioChunk` uplink, `AbortSignal` | `AsyncIterable<VoiceLiveTranscript>` |
+
+The Host validates each WAV chunk and enforces the total byte and duration limits for the recording.
+The live result carries the language, elapsed audio time, newly confirmed `text`, and an optional full `preview`.
+The Client uses the preview when present, including an empty preview. The final update sets `final` to true.
+The Host sends this update even if the preview has not changed.
 
 The Client receives `RemoteResult<T>` for direct methods. The Client receives `RemoteStreamHandle<VoiceCatalog, never>` for `follow`. The Client throws the error branch.
 
@@ -33,7 +39,7 @@ The Typert artifacts are hand-written. `src/typert.methods.ts` holds the method 
 
 ## Preparation
 
-`TinyAsrPreparation` extends `EventEmitter`. The preparation exposes `snapshot`, `subscribe`, `prepare`, `transcribe`, `cancel`, and `dispose`.
+`TinyAsrPreparation` extends `EventEmitter`. The preparation exposes `snapshot`, `subscribe`, `prepare`, `transcribe`, `transcribeLive`, `cancel`, and `dispose`.
 
 The preparation runs one task at a time. A second `prepare` call awaits the current task and then retries. The preparation links the caller signal to an internal controller. The preparation aborts the download and the worker on cancellation. The preparation disposes the worker on disposal.
 
@@ -46,6 +52,15 @@ The preparation starts the worker with the model paths. The worker loads the WAS
 The worker thread entry is `src/runtime/worker.ts`. The parent sends `init` messages with the model paths. The worker sends `ready`, `result`, and `error` messages. The parent sends `transcribe` messages with a request id, a language code, and PCM float32 samples. The worker sends `result` messages with the request id, the text, and the language code. The worker sends `error` messages with an optional request id and a message.
 
 The parent serializes transcription requests. The parent maps each request id to a pending promise. The parent rejects pending promises on worker error and disposal. The parent honors the caller signal. The parent terminates the worker on disposal.
+
+Each live recording opens one TinyASR session. Each push sends only new PCM samples.
+The worker returns the session events in order. Finish, cancellation, or an inference error releases the session.
+
+`src/runtime/transcript.ts` keeps confirmed words and the current preview.
+A partial replaces the tentative words with the open words and tail.
+A commit adds confirmed words once. A replace applies paragraph formatting to the whole recording.
+The Host skips unchanged previews unless a commit or the final result is due.
+The live session and the file decoder use the same spacing rule. The formatter respects `join`, whitespace and line breaks.
 
 ## Audio format
 

@@ -7,7 +7,15 @@ import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { RemoteResult, RemoteStreamHandle, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
-import type { VoiceCatalog, VoiceSelectionPatch, VoiceTranscript, VoiceTranscriptionRequest } from '../shared/types.ts'
+import type {
+  VoiceCatalog,
+  VoiceLiveAudioChunk,
+  VoiceLiveTranscript,
+  VoiceLiveTranscriptionRequest,
+  VoiceSelectionPatch,
+  VoiceTranscript,
+  VoiceTranscriptionRequest,
+} from '../shared/types.ts'
 import { VoiceInput } from './VoiceInput.tsx'
 import { NS, en, zh } from './locales.ts'
 
@@ -18,6 +26,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       catalog(): Promise<RemoteResult<VoiceCatalog>>
       follow(signal: AbortSignal): RemoteStreamHandle<VoiceCatalog, never>
       transcribe(request: VoiceTranscriptionRequest, signal: AbortSignal): Promise<RemoteResult<VoiceTranscript>>
+      transcribeLive(request: VoiceLiveTranscriptionRequest, signal: AbortSignal): RemoteStreamHandle<VoiceLiveTranscript, VoiceLiveAudioChunk>
       prepare(): Promise<RemoteResult<void>>
       cancelPreparation(): Promise<RemoteResult<void>>
       configure(patch: VoiceSelectionPatch): Promise<RemoteResult<void>>
