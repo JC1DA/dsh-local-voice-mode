@@ -10,7 +10,7 @@ This file documents the Client plugin boundary. The code is the authority. This 
 
 ## Slot
 
-The slot is `conversation.input.activity`. The slot kind is `single`. The slot scope is `session`. The slot owner props are `locked` and `onActiveChange`. The session props provide `sessionId` and `inputActions`. The component calls `onActiveChange(false)` on unmount. The composer hides the standard controls while the activity is active. The editor and the submit action remain.
+The slot is `conversation.input.activity`. The slot kind is `single`. The slot scope is `session`. The slot owner props are `locked` and `onActiveChange`. The session props provide `sessionId`, `useInput`, and `inputActions`. The component calls `onActiveChange(false)` on unmount. The composer hides the standard controls while the activity is active. The editor and the submit action remain.
 
 ## Component states
 
@@ -22,7 +22,7 @@ The slot is `conversation.input.activity`. The slot kind is `single`. The slot s
 - `transcribing`: status spinner.
 - `feedback`: status message and Retry button.
 
-The component starts in `idle`. The microphone button moves to `requesting`. The recorder start moves to `recording`. Stop or silence moves to `transcribing`. A successful final update returns to `idle`. Errors move to `feedback`. Retry moves to `idle`.
+The component starts in `idle`. The microphone button moves to `requesting`. The recorder start moves to `recording`. A pause leaves the component in `recording`. Stop moves it to `transcribing`. A successful final update returns to `idle`. Errors move to `feedback`. Retry moves to `idle`.
 
 The component cancels from any state on Escape, page hide, session change, and unmount. The cancellation stops the microphone tracks, closes the AudioContext, aborts the Remote call, and releases the worker request. A late result from a cancelled recording is discarded.
 
@@ -34,22 +34,36 @@ Stop flushes any remaining samples before the Client ends the uplink. The record
 
 The encoder writes a 44-byte PCM16 WAV header. The encoder clamps samples to [-1, 1]. The encoder rounds to little-endian int16. The base64 helper chunks the bytes every 8192 bytes.
 
+`src/client/live-dictation.ts` keeps one microphone open across Remote streams.
+Each stream counts the WAV headers and samples against the Host byte and duration limits.
+The Client finishes the current stream before the next chunk would exceed either limit.
+The next stream can receive audio while the previous stream finishes.
+The Client applies results in capture order. A stream limit alone never submits a message.
+If eight streams still await processing, the Client reports an interruption before opening another stream.
+
 ## Silence detector
 
-`src/client/silence.ts` is pure. The detector receives 100 ms RMS windows. The detector tracks the window count, the speech flag, and the silence window count. The detector starts speech when RMS reaches the speech threshold. The detector resets the silence window on speech. The detector stops when the silence window reaches `silenceSeconds` and the elapsed time reaches `minRecordingSeconds`.
+`src/client/silence.ts` is pure. The detector receives 100 ms RMS windows. The detector tracks the window count, the speech flag, and the silence window count. The detector starts speech when RMS reaches the speech threshold. The detector resets the silence window on speech. The detector signals a message boundary when silence reaches `silenceSeconds` and elapsed time reaches `minRecordingSeconds`.
+
+Manual mode does not use the detector. Auto-send flushes the partial audio frame at each message boundary.
+The Client resets the detector and starts another stream without releasing the microphone.
 
 The defaults are: speech threshold 0.02, silence threshold 0.01, window 100 ms, silence window 1.5 s, minimum recording 0.5 s.
 
 ## Draft insertion
 
 The component captures the selection and draft revision before recording.
-Each `preview` contains the full recording. The component ignores identical previews.
+Each `preview` contains the current stream. A new stream can only revise its own words. The component ignores identical previews.
 It appends a new suffix or replaces the previous dictated range with `inputActions.insertText(text, span)`.
 An empty preview removes the previous dictated text. An older Host can omit `preview` and send incremental `text` alone.
 
 The component tracks the dictated range in UTF-16 units. A caret move does not move the range.
 If the draft revision changes outside dictation, the next update stops recording and preserves the edit.
 Auto-send calls `inputActions.submit()` only after a nonempty final result with a current draft revision.
+While DSH processes the submission, the microphone continues capturing audio.
+The Client waits for `useInput` to report a new revision with an empty, editable draft.
+A rejected submission or conflicting edit stops recording and protects the draft.
+Stop sends any remaining words once with auto-send on. A previous submission does not repeat.
 Cancellation keeps the visible text and discards late results.
 
 ## Locale

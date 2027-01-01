@@ -7,3 +7,4 @@ This index lists evidence for Host registration, live transcription and model pr
 - [Live transcription and word spacing](2027-01-01-0040-live-word-spacing.md)
 - [TinyASR language pack integrity](2027-01-01-0111-tinyasr-pack-integrity.md)
 - [TinyASR language selection](2027-01-01-0119-tinyasr-language-selection.md)
+- [Continuous dictation](2027-01-01-0137-continuous-dictation.md)

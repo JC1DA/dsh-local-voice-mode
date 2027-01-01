@@ -24,7 +24,8 @@ The service owns one `TinyAsrPreparation`. The preparation owns the model cache,
 | `transcribe` | direct | `VoiceTranscriptionRequest`, `AbortSignal` | `VoiceTranscript` |
 | `transcribeLive` | stream | `VoiceLiveTranscriptionRequest`, `VoiceLiveAudioChunk` uplink, `AbortSignal` | `AsyncIterable<VoiceLiveTranscript>` |
 
-The Host validates each WAV chunk and enforces the total byte and duration limits for the recording.
+The Host validates each WAV chunk and enforces the total byte and duration limits per stream.
+One microphone recording can span several streams.
 The live result carries the language, elapsed audio time, newly confirmed `text`, and an optional full `preview`.
 The Client uses the preview when present, including an empty preview. The final update sets `final` to true.
 The Host sends this update even if the preview has not changed.
@@ -56,12 +57,12 @@ The parent serializes transcription requests. The parent maps each request id to
 The Host looks up the pack by the saved language code. It uses the model code for both recording modes.
 Norwegian Bokmål uses `nb` in settings and `no-Bokmål` in TinyASR. Nynorsk uses `nn` and `no-Nynorsk` respectively.
 
-Each live recording opens one TinyASR session. Each push sends only new PCM samples.
+Each live stream opens one TinyASR session. Each push sends only new PCM samples.
 The worker returns the session events in order. Finish, cancellation, or an inference error releases the session.
 
 `src/runtime/transcript.ts` keeps confirmed words and the current preview.
 A partial replaces the tentative words with the open words and tail.
-A commit adds confirmed words once. A replace applies paragraph formatting to the whole recording.
+A commit adds confirmed words once. A replace applies paragraph formatting to the current stream.
 The Host skips unchanged previews unless a commit or the final result is due.
 The live session and the file decoder use the same spacing rule. The formatter respects `join`, whitespace and line breaks.
 

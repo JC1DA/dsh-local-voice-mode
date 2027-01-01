@@ -38,9 +38,9 @@ export interface VoiceCatalog {
   readonly autoSend: boolean
   /** Silence window in seconds. */
   readonly silenceSeconds: number
-  /** Maximum decoded WAV bytes. */
+  /** Maximum decoded WAV bytes per request, including headers. */
   readonly maxAudioBytes: number
-  /** Maximum recording duration in seconds. */
+  /** Maximum audio duration per request in seconds. */
   readonly maxDurationSeconds: number
 }
 
@@ -78,7 +78,7 @@ export interface VoiceLiveAudioChunk {
 export interface VoiceLiveTranscript {
   /** Newly confirmed words with their leading separator, if any. */
   readonly text: string
-  /** Complete recording so far. Replace the last preview instead of appending text when present. */
+  /** Complete preview of this stream so far. Replace the last preview instead of appending text when present. */
   readonly preview?: string
   /** Whether the stream has finished. */
   readonly final: boolean

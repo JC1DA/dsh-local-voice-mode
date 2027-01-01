@@ -8,7 +8,7 @@ export const CHANNEL_COUNT = 1
 export const BITS_PER_SAMPLE = 16
 /** WAV header size in bytes. */
 export const WAV_HEADER_BYTES = 44
-/** Maximum recording duration accepted by the default Host configuration. */
+/** Maximum duration per stream under the default Host configuration. */
 export const DEFAULT_MAX_DURATION_SECONDS = 120
 /** Target duration of one live audio chunk. */
 export const LIVE_CHUNK_SECONDS = 0.5
@@ -250,11 +250,16 @@ export class Recording {
     return rendered.getChannelData(0)
   }
 
+  /** Send the partial frame before a message boundary without stopping capture. */
+  flushLive(): void {
+    this.liveChunker?.flush()
+  }
+
   /** Flush live PCM and release the microphone without decoding a complete recording. */
   async stopLive(): Promise<void> {
     if (this.onSamples === undefined || this.context === undefined || this.lifetime.signal.aborted) throw new RecordingError('empty')
-    this.liveChunker?.flush()
-    await this.release()
+    this.flushLive()
+    await this.dispose()
   }
 
   /** Stop the microphone, clear buffers, and close the AudioContext once. */

@@ -31,7 +31,7 @@ The first version is implemented. The package builds, packs, and installs into a
 - **Language choice.** The user selects one language from the TinyASR language list. The choice persists between sessions.
 - **Live transcription.** The button sits in the composer toolbar. The composer shows words while the user speaks. TinyASR can correct these words in place.
 - **Enter to send.** The transcript enters the composer draft. The host composer sends the draft when the user presses Enter.
-- **Silence auto-send.** An optional switch ends recording after a set number of seconds of silence. The plugin finishes the live stream and submits the draft. The user sets the silence window.
+- **Silence auto-send.** Turn on **Send automatically** to send each message after a pause. The microphone stays open for the next message.
 - **Local inference.** The Host runs TinyASR in a worker thread. Audio stays on the Host machine.
 - **Cancellation.** Escape, Cancel, page hide, and session changes stop recording and release the microphone.
 
@@ -52,10 +52,11 @@ The Host and Client share one package. The package manifest declares both the bu
 2. The browser asks for microphone access. The plugin captures short PCM frames and measures the RMS level.
 3. Web Audio resamples each frame to 16 kHz mono float32.
 4. The plugin encodes each frame as a canonical PCM16 WAV and sends it to the Host as base64.
-5. The Host validates each WAV and feeds each chunk once to one TinyASR session in the selected language.
+5. The Host validates each WAV and feeds each chunk once to TinyASR in the selected language.
 6. The Host separates words with spaces unless TinyASR marks a join or line break. The Client updates the dictated range.
-7. Stop or silence ends the session. The Client applies the final correction to the same range.
-8. If auto-send is on, the Client submits the draft. If auto-send is off, the user presses Enter.
+7. The Client opens another stream before a chunk exceeds the Host limits. The microphone and timer continue.
+8. With auto-send on, a pause after speech ends one message. The Client submits the draft and keeps listening.
+9. Stop releases the microphone and finishes the last message. Auto-send submits any remaining words once.
 
 ```mermaid
 sequenceDiagram
@@ -67,21 +68,29 @@ sequenceDiagram
     C->>U: Request microphone access
     U->>C: Allow access
     C->>C: Capture PCM frames, measure RMS
-    loop While speaking
+    loop Until Stop
         C->>H: transcribeLive(base64 WAV chunk, language)
         H->>W: Decode and push chunk
         W->>H: Word events
         H->>C: Updated preview and new confirmed words
         C->>C: Update dictated range
+        opt Host stream limit
+            C->>H: Finish stream and continue in another stream
+        end
+        opt Auto-send on and silence after speech
+            C->>H: Finish message and continue listening
+            H->>C: Final preview
+            C->>C: Submit nonempty draft and wait for clear
+        end
     end
-    U->>C: Click Stop, or silence expires
+    U->>C: Click Stop
     C->>H: End live stream
     H->>W: Finish session
     W->>H: Final word events
     H->>C: Final preview
     C->>C: Apply any last correction
     alt Auto-send on
-        C->>C: Submit draft
+        C->>C: Submit remaining words once
     else Auto-send off
         U->>C: Press Enter
         C->>C: Host composer submits draft
@@ -115,24 +124,21 @@ The first version has no `auto` option. Language identification needs the `tinyl
 
 ### Silence detection
 
-The Client measures the microphone RMS level every 100 ms. It tracks two timers:
+The Client measures the microphone level every 100 ms. In manual mode, silence never ends the recording.
+With auto-send on, the Client waits for speech followed by the configured silence window.
+The default window is 1.5 seconds. The detector resets after each message.
+Silence alone cannot cause another submission.
 
-- **Speech time.** The total time above the silence threshold.
-- **Silence time.** The current run below the silence threshold.
-
-The plugin stops recording when both conditions hold:
-
-- Silence time reaches `silenceSeconds`.
-- Speech time reaches `minRecordingSeconds`.
-
-The plugin also stops when the recording reaches `maxDurationSeconds`. A recording that is too short is discarded. The defaults are a starting point, not a measured optimum.
+The Host limits each stream to 120 seconds and 4 MiB by default. Each WAV header counts toward the byte limit.
+The Client continues in another stream without sending the message or closing the microphone.
+TinyASR can split a word at a stream boundary.
 
 ### Sending the transcript
 
 The plugin uses the host composer for sending. It does not bypass the composer submit action.
 
 - **Manual send.** The plugin inserts the transcript into the draft. The user reviews it and presses Enter. The host composer submits the draft.
-- **Automatic send.** The plugin inserts the transcript and calls the composer `submit()` action. The host composer runs the same adjudication as a manual send.
+- **Automatic send.** The plugin inserts the transcript and calls the composer `submit()` action. The composer checks the draft. The Client applies new words after the composer clears the accepted draft. If the composer rejects the message, dictation stops and the draft remains.
 
 The Client updates the dictated text at the initial selection. Identical previews leave the draft unchanged.
 If you edit the draft, the next update stops dictation and prevents auto-send. Cancel keeps the visible text.
@@ -180,10 +186,10 @@ Deployment values live in the plugin row in `cordis.patch.yml`. The plugin valid
 | `dataRoot` | required | Absolute directory for verified model assets. |
 | `modelOrigins` | `["https://huggingface.co"]` | Download origins tried in order. |
 | `language` | `en` | Saved language hint. Editable through Settings. |
-| `autoSend` | `false` | Submit the draft after a silence-triggered transcription. Editable through Settings. |
-| `silenceSeconds` | `1.5` | Silence window that ends recording. Editable through Settings. |
-| `maxAudioBytes` | `4194304` | Maximum WAV bytes accepted by the Host. |
-| `maxDurationSeconds` | `120` | Maximum recording duration. |
+| `autoSend` | `false` | Submit each message after a pause and keep listening. Editable through Settings. |
+| `silenceSeconds` | `1.5` | Silence after speech that triggers auto-send. Editable through Settings. |
+| `maxAudioBytes` | `4194304` | Maximum WAV bytes per request, including headers. |
+| `maxDurationSeconds` | `120` | Maximum audio duration per request in seconds. |
 | `prepareTimeoutMs` | `3600000` | Deadline for model preparation. |
 | `inferenceTimeoutMs` | `120000` | Deadline for one transcription. |
 | `idleTimeoutMs` | `300000` | Idle period before the worker stops. `0` keeps it warm. |
@@ -196,8 +202,8 @@ User preferences live in the plugin UI. The plugin persists them with the Settin
 | Preference | Default | Meaning |
 | --- | --- | --- |
 | `language` | `en` | The language code sent with each transcription. |
-| `autoSend` | `false` | Submit the draft after a silence-triggered transcription. |
-| `silenceSeconds` | `1.5` | Silence window that ends recording. |
+| `autoSend` | `false` | Submit each message after a pause and keep listening. |
+| `silenceSeconds` | `1.5` | Silence after speech that triggers auto-send. |
 
 The language picker and the auto-send switch sit beside the microphone button. The user can change them without editing configuration files.
 
@@ -206,18 +212,19 @@ The language picker and the auto-send switch sit beside the microphone button. T
 1. Open a session in the Web UI.
 2. If the composer shows Prepare, click it. Wait for the Ready state.
 3. Pick a language in the composer toolbar.
-4. Click the microphone button.
+4. Leave **Send automatically** off. Click the microphone button.
 5. Allow microphone access when the browser asks.
 6. Speak. Check the live words in the draft. TinyASR can revise them as you speak.
-7. Click Stop, or wait for the silence window.
+7. Pause and resume as needed. Click **Stop** when you finish.
 8. Review the transcript in the composer draft.
 9. Press Enter to send the draft.
 
 To enable automatic sending:
 
-1. Turn on Auto-send beside the microphone button.
-2. Set the silence window in seconds.
-3. Record speech. The plugin submits the draft after the silence window.
+1. Turn on **Send automatically** before you click the microphone.
+2. Speak, then pause for the silence window. The composer submits the message.
+3. Speak again without clicking the microphone. The next message appears when the composer clears the draft.
+4. Click **Stop** to send remaining words once and end recording. Click **Cancel** to keep unsent words in the draft.
 
 To cancel a recording:
 
@@ -278,6 +285,7 @@ ds_voice_mode/
 │       ├── mount.ts
 │       ├── VoiceInput.tsx
 │       ├── audio.ts
+│       ├── live-dictation.ts
 │       ├── silence.ts
 │       └── locales.ts
 ├── scripts/
@@ -323,7 +331,7 @@ export interface VoiceSelectionPatch {
 
 The Remote namespace is `voice`. The methods are `catalog`, `follow`, `transcribe`, `transcribeLive`, `prepare`, `cancelPreparation`, and `configure`. `follow` and `transcribeLive` are streams. The other methods are direct calls.
 
-The live result includes newly confirmed `text` and an optional `preview` of the whole recording.
+The live result includes newly confirmed `text` and an optional `preview` of the current stream.
 Clients that use `preview` ignore `text` for that update. See the [Host contract](docs/host-contract.md#remote-methods).
 
 The service owns one TinyASR provider. It does not build a provider registry. A second provider can join later through the same interface.
@@ -351,10 +359,11 @@ The bundle ships the WebAssembly build at a pinned TinyASR commit. It downloads 
 
 ### Client component
 
-The Client component registers in the `conversation.input.activity` slot. The slot props provide `sessionId`, `inputActions`, `locked`, and `onActiveChange`. The component uses these props:
+The Client component registers in the `conversation.input.activity` slot. The slot props provide `sessionId`, `useInput`, `inputActions`, `locked`, and `onActiveChange`. The component uses these props:
 
 - `inputActions.captureInsertion()` captures the initial selection and checks the draft revision for subsequent updates.
 - `inputActions.insertText(text, span)` extends or replaces the dictated text in one undo step.
+- `useInput` reports when the composer accepts the message and clears the draft.
 - `inputActions.submit()` submits the draft for automatic sending.
 - `onActiveChange(expanded)` tells the composer to reserve space for the recording toolbar.
 
@@ -459,12 +468,12 @@ Verify these behaviors before reporting a task done:
 - The language picker lists every language in the manifest.
 - The microphone button starts and stops recording.
 - The WAV encoder produces 16 kHz mono PCM16.
-- The silence detector stops at the configured window.
+- Manual mode keeps the draft across pauses. A stream limit never submits the draft.
 - The Host validates WAV headers and lengths.
 - The Host honors cancellation.
 - The transcript enters the draft.
 - Enter sends the draft.
-- Auto-send submits the draft.
+- Auto-send submits one message per pause after speech and keeps listening.
 - A failed live insertion ends the stream and shows an error.
 - A session switch cancels recording.
 - The plugin releases the microphone on unmount.

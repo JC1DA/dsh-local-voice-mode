@@ -4,7 +4,7 @@ This file tells human contributors and AI coding agents how to work in this repo
 
 ## 1. Project overview
 
-- **What it is:** A DeepSeek Harness bundle that adds local voice input to the Web UI. It uses TinyASR, a multilingual INT4 Zipformer speech recognition library. The user picks a language, clicks a microphone button, and sends the transcript to the agent. An optional silence window can send the transcript automatically.
+- **What it is:** A DeepSeek Harness bundle that adds local voice input to the Web UI. It uses TinyASR, a multilingual INT4 Zipformer speech recognition library. The user picks a language, clicks a microphone button, and sends the transcript to the agent. The microphone stays open across pauses and Host stream limits. Auto-send can send each message after a pause and keep listening.
 - **Stack:** TypeScript, React, Cordis, Schemastery, Vitest, oxlint, tsdown, pnpm 11.28.5, PDD Kit. The Host runs TinyASR through its WebAssembly build. DSH 0.4.1-alpha.1. Node 24.22.3 or newer, or Node 26.13.1 or newer.
 - **Entry points:** `package.json` declares the bundle and its `dsh.bundle.patch`. `cordis.patch.yml` inserts the plugin row. `src/index.ts` is the Host plugin. `src/client/index.ts` is the Client plugin. `locale/en.json` holds the bundle metadata. `icon.svg` is the plugin icon. Install the bundle with `dsh plugin --profile <name> add <bundle-path>`. Run the Web UI with `dsh --profile <name> --port <port> --no-open --trusted-host <host:port>`.
 - **Data:** The plugin reads microphone audio from the browser and TinyASR model assets from the configured download origin. It writes verified model assets under `dataRoot`. It writes user preferences through the Settings service. It inserts transcripts into the composer draft. The host composer sends the draft when the user presses Enter or when auto-send submits it. The plugin never writes recordings to disk and never sends audio to a third-party service.
@@ -47,6 +47,7 @@ ds_voice_mode/
 │       ├── mount.ts
 │       ├── VoiceInput.tsx
 │       ├── audio.ts
+│       ├── live-dictation.ts
 │       ├── silence.ts
 │       └── locales.ts
 ├── scripts/

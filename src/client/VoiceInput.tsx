@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { InputActions } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { SessionStandardProps, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteResult, RemoteStreamHandle } from '@deepseek-ai/dsh-typert-protocol'
 import type {
   VoiceCatalog,
@@ -14,7 +14,8 @@ import type {
   VoiceTranscriptionRequest,
 } from '../shared/types.ts'
 import { LANGUAGES } from '../shared/languages.ts'
-import { Recording, RecordingError, audioBase64, encodeWave } from './audio.ts'
+import { Recording, RecordingError } from './audio.ts'
+import { LiveDictation } from './live-dictation.ts'
 import { SilenceDetector, DEFAULT_SILENCE_OPTIONS } from './silence.ts'
 import { NS, type VoiceModeKey } from './locales.ts'
 
@@ -33,6 +34,7 @@ export interface VoiceActions {
 export interface VoiceInputProps {
   readonly sessionId: SessionId
   readonly inputActions: InputActions
+  readonly useInput: SessionStandardProps['useInput']
   readonly locked: boolean
   readonly onActiveChange: (active: boolean) => void
   readonly t: TranslateNS<typeof NS>
@@ -43,42 +45,52 @@ export interface VoiceInputProps {
 /** Recording state machine phases. */
 export type VoicePhase = 'idle' | 'requesting' | 'recording' | 'transcribing' | 'feedback'
 
-/** Minimum recording duration before the silence window can stop it. */
-const MIN_RECORDING_SECONDS = 0.5
+interface ActiveRecording {
+  stop(): Promise<void>
+  release(): void
+}
+
+type Insertion = ReturnType<InputActions['captureInsertion']>
+
+interface PendingSend {
+  readonly revision: number
+  readonly resolve: (insertion: Insertion | undefined) => void
+}
+
+const TIMER_INTERVAL_MS = 100
 
 /** Render the language picker and microphone button, or the active recording state. */
-export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, t, voice, createRecording }: VoiceInputProps): React.JSX.Element {
+export function VoiceInput({ sessionId, inputActions, useInput, locked, onActiveChange, t, voice, createRecording }: VoiceInputProps): React.JSX.Element {
   const [phase, setPhase] = useState<VoicePhase>('idle')
   const [language, setLanguage] = useState('en')
   const [autoSend, setAutoSend] = useState(false)
-  const [silenceSeconds, setSilenceSeconds] = useState(1.5)
   const [catalog, setCatalog] = useState<VoiceCatalog | undefined>()
   const [error, setError] = useState<string | undefined>()
   const [recordingSeconds, setRecordingSeconds] = useState(0)
   const [level, setLevel] = useState(0)
-  const recordingRef = useRef<Recording | undefined>(undefined)
-  const controllerRef = useRef<AbortController | undefined>(undefined)
-  const streamRef = useRef<RemoteStreamHandle<VoiceCatalog, never> | undefined>(undefined)
-  const liveStreamRef = useRef<RemoteStreamHandle<VoiceLiveTranscript, VoiceLiveAudioChunk> | undefined>(undefined)
-  const liveCompletionRef = useRef<Promise<void> | undefined>(undefined)
-  const liveCompletionResolveRef = useRef<(() => void) | undefined>(undefined)
-  const liveErrorRef = useRef<unknown>(undefined)
-  const liveDraftRevisionRef = useRef<number | undefined>(undefined)
-  const detectorRef = useRef<SilenceDetector | undefined>(undefined)
-  const stopRef = useRef<(() => void) | undefined>(undefined)
-  const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
+  const activeRef = useRef<ActiveRecording | undefined>(undefined)
+  const [pendingSend, setPendingSend] = useState<PendingSend>()
+  const input = useInput(state => pendingSend ? state : undefined)
+
+  useEffect(() => {
+    if (!pendingSend || !input) return
+    if (input.phase !== 'plain' && input.phase !== 'claimed') return
+    const insertion = inputActions.captureInsertion()
+    const cleared = input.phase === 'plain' && input.draft === '' && input.attachmentIds.length === 0
+      && input.draftRev > pendingSend.revision && insertion.draftRev === input.draftRev
+    pendingSend.resolve(cleared ? insertion : undefined)
+    setPendingSend(undefined)
+  }, [pendingSend, input, inputActions])
 
   useEffect(() => {
     const controller = new AbortController()
     const stream = voice.follow(controller.signal)
-    streamRef.current = stream
     void (async () => {
       try {
         for await (const snapshot of stream) {
           setCatalog(snapshot)
           setLanguage(snapshot.language)
           setAutoSend(snapshot.autoSend)
-          setSilenceSeconds(snapshot.silenceSeconds)
         }
       } catch {
         // The stream ends when the component disposes it.
@@ -87,182 +99,139 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, t,
     return () => {
       controller.abort()
       stream.dispose()
-      streamRef.current = undefined
     }
   }, [voice])
 
   useEffect(() => {
+    setPhase('idle')
+    setPendingSend(undefined)
     return () => {
-      controllerRef.current?.abort()
-      liveStreamRef.current?.dispose()
-      liveStreamRef.current = undefined
-      liveCompletionResolveRef.current?.()
-      if (timerRef.current !== undefined) clearInterval(timerRef.current)
-      void recordingRef.current?.dispose()
-      recordingRef.current = undefined
-      controllerRef.current = undefined
-      stopRef.current = undefined
+      activeRef.current?.release()
       onActiveChange(false)
     }
   }, [sessionId, onActiveChange])
 
-  useEffect(() => () => onActiveChange(false), [onActiveChange])
+  const startRecording = useCallback(async () => {
+    if (phase !== 'idle' || locked || activeRef.current) return
+    const controller = new AbortController()
+    const { signal } = controller
+    const insertion = inputActions.captureInsertion()
+    let timer: ReturnType<typeof setInterval> | undefined
+    let live: LiveDictation | undefined
+    let detector: SilenceDetector | undefined
+    let stopping = false
 
-  const stopRecording = useCallback(async () => {
-    const recording = recordingRef.current
-    const controller = controllerRef.current
-    const liveStream = liveStreamRef.current
-    if (recording === undefined || controller === undefined || liveStream === undefined) return
-    recordingRef.current = undefined
-    stopRef.current = undefined
-    if (timerRef.current !== undefined) {
-      clearInterval(timerRef.current)
-      timerRef.current = undefined
+    function release(): void {
+      if (signal.aborted) return
+      controller.abort()
+      clearInterval(timer)
+      live?.dispose()
+      void recording.dispose()
+      activeRef.current = undefined
     }
-    setPhase('transcribing')
-    try {
-      await recording.stopLive()
-      if (liveStreamRef.current !== liveStream) return
-      if (liveErrorRef.current !== undefined) throw liveErrorRef.current
-      liveStream.end()
-      await liveCompletionRef.current
-      if (liveStreamRef.current !== liveStream) return
-      if (liveErrorRef.current !== undefined) throw liveErrorRef.current
-      if (controller.signal.aborted) return
-      const revision = liveDraftRevisionRef.current
-      if (revision === undefined) throw new Error('empty')
-      if (inputActions.captureInsertion().draftRev !== revision) throw new Error('stale')
-      if (autoSend) inputActions.submit()
-      setError(undefined)
-      setPhase('idle')
-      onActiveChange(false)
-    } catch (transcriptionError) {
-      if (liveStreamRef.current !== liveStream) return
-      const error = liveErrorRef.current ?? transcriptionError
-      setError(error instanceof Error ? error.message : String(error))
+
+    function fail(error: unknown): void {
+      if (signal.aborted) return
+      release()
+      setPendingSend(undefined)
+      setError(error instanceof Error ? error.message : 'transcriptionFailed')
       setPhase('feedback')
       onActiveChange(false)
-    } finally {
-      if (liveStreamRef.current === liveStream) {
-        liveStream.dispose()
-        liveStreamRef.current = undefined
-        controllerRef.current = undefined
-        liveCompletionRef.current = undefined
-        liveCompletionResolveRef.current = undefined
-      }
-      await recording.dispose()
     }
-  }, [autoSend, inputActions, onActiveChange])
 
-  const startRecording = useCallback(async () => {
-    if (phase !== 'idle' || locked) return
-    const controller = new AbortController()
-    let insertion = inputActions.captureInsertion()
-    controllerRef.current = controller
-    const detector = new SilenceDetector({ ...DEFAULT_SILENCE_OPTIONS, silenceSeconds, minRecordingSeconds: MIN_RECORDING_SECONDS })
-    detectorRef.current = detector
-    liveErrorRef.current = undefined
-    liveDraftRevisionRef.current = undefined
-    const recording = (createRecording ?? ((onLevel, onSamples) => new Recording(() => {}, '', onLevel, onSamples)))((rms) => {
-      setLevel(rms)
-      if (detector.feed(rms)) stopRef.current?.()
-    }, (samples) => {
-      const liveStream = liveStreamRef.current
-      if (liveStream === undefined || controller.signal.aborted) return
+    async function stop(): Promise<void> {
+      if (!live || signal.aborted || stopping) return
+      stopping = true
+      clearInterval(timer)
+      setPhase('transcribing')
       try {
-        liveStream.send({ audioBase64: audioBase64(encodeWave(samples)) })
+        await recording.stopLive()
+        if (!signal.aborted) live.finish('stop')
       } catch (error) {
-        liveErrorRef.current = error
-        controller.abort()
-        stopRef.current?.()
+        fail(error)
       }
-    })
-    recordingRef.current = recording
+    }
+
+    async function submitOnPause(revision: number): Promise<Insertion> {
+      const { promise, resolve } = Promise.withResolvers<Insertion | undefined>()
+      const cancel = () => resolve(undefined)
+      signal.addEventListener('abort', cancel, { once: true })
+      try {
+        inputActions.submit()
+        setPendingSend({ revision, resolve })
+        const nextInsertion = await promise
+        if (!nextInsertion) throw new Error('sendFailed')
+        return nextInsertion
+      } finally {
+        signal.removeEventListener('abort', cancel)
+      }
+    }
+
+    function onLevel(rms: number): void {
+      if (signal.aborted || stopping) return
+      setLevel(rms)
+      if (!detector?.feed(rms)) return
+      detector.reset()
+      try {
+        recording.flushLive()
+        if (!signal.aborted) live?.finish('pause')
+      } catch (error) {
+        fail(error)
+      }
+    }
+
+    function onSamples(samples: Float32Array): void {
+      if (signal.aborted) return
+      try {
+        live?.send(samples)
+      } catch (error) {
+        fail(error)
+      }
+    }
+
+    const recording = createRecording?.(onLevel, onSamples) ?? new Recording(() => {}, '', onLevel, onSamples)
+    activeRef.current = { stop, release }
+    setLevel(0)
     setPhase('requesting')
     onActiveChange(true)
     try {
-      await recording.start((recordingError) => {
-        setError(recordingError.kind)
-        void stopRecording()
-      })
-    } catch (recordingError) {
-      if (controller.signal.aborted) return
-      controller.abort()
-      liveStreamRef.current?.dispose()
-      liveStreamRef.current = undefined
-      recordingRef.current = undefined
-      controllerRef.current = undefined
-      liveCompletionResolveRef.current?.()
-      onActiveChange(false)
-      setError(recordingError instanceof RecordingError ? recordingError.kind : 'unavailable')
-      setPhase('feedback')
-      return
-    }
-    if (controller.signal.aborted) {
-      await recording.dispose()
-      return
-    }
-    const liveStream = voice.transcribeLive({ language }, controller.signal)
-    liveStreamRef.current = liveStream
-    const completion = Promise.withResolvers<void>()
-    liveCompletionRef.current = completion.promise
-    liveCompletionResolveRef.current = completion.resolve
-    setPhase('recording')
-    setRecordingSeconds(0)
-    const startedAt = Date.now()
-    timerRef.current = setInterval(() => setRecordingSeconds((Date.now() - startedAt) / 1000), 100)
-    stopRef.current = () => { void stopRecording() }
-    void (async () => {
-      try {
-        let finished = false
-        let visibleText = ''
-        for await (const update of liveStream) {
-          if (controller.signal.aborted || liveStreamRef.current !== liveStream || finished) return
-          finished = update.final
-          if (inputActions.captureInsertion().draftRev !== insertion.draftRev) throw new Error('stale')
-          const nextText = update.preview ?? visibleText + update.text
-          if (nextText === visibleText) continue
-          const extendsPreview = visibleText !== '' && nextText.startsWith(visibleText)
-          const span = extendsPreview ? { ...insertion, start: insertion.end } : insertion
-          const replacement = extendsPreview ? nextText.slice(visibleText.length) : nextText
-          if (!inputActions.insertText(replacement, span)) throw new Error('stale')
-          visibleText = nextText
-          await Promise.resolve()
-          if (controller.signal.aborted || liveStreamRef.current !== liveStream) return
-          const { draftRev } = inputActions.captureInsertion()
-          insertion = { start: insertion.start, end: insertion.start + visibleText.length, draftRev }
-          liveDraftRevisionRef.current = visibleText.trim() ? draftRev : undefined
-        }
-        if (!finished) throw new Error('interrupted')
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          liveErrorRef.current = error
-          controller.abort()
-          stopRef.current?.()
-        }
-      } finally {
-        completion.resolve()
+      let settings = catalog
+      if (!settings) {
+        const result = await voice.catalog()
+        if (!result.ok) return fail(new Error('settingsUnavailable'))
+        settings = result.value
       }
-    })()
-  }, [phase, locked, inputActions, silenceSeconds, createRecording, onActiveChange, stopRecording, voice, language])
+      if (signal.aborted) return
+      const sendAutomatically = catalog ? autoSend : settings.autoSend
+      const selectedLanguage = catalog ? language : settings.language
+      if (sendAutomatically) {
+        detector = new SilenceDetector({ ...DEFAULT_SILENCE_OPTIONS, silenceSeconds: settings.silenceSeconds })
+      }
+      try {
+        await recording.start(fail)
+      } catch (error) {
+        return fail(error instanceof RecordingError ? error : new RecordingError('unavailable'))
+      }
+      if (signal.aborted) return
+      live = new LiveDictation(() => voice.transcribeLive({ language: selectedLanguage }, signal), settings)
+      setPhase('recording')
+      setRecordingSeconds(0)
+      const startedAt = Date.now()
+      timer = setInterval(() => setRecordingSeconds((Date.now() - startedAt) / 1000), TIMER_INTERVAL_MS)
+      await live.writeTo(inputActions, insertion, signal, sendAutomatically ? submitOnPause : undefined)
+      if (signal.aborted) return
+      release()
+      setError(undefined)
+      setPhase('idle')
+      onActiveChange(false)
+    } catch (error) {
+      fail(error)
+    }
+  }, [phase, locked, inputActions, createRecording, onActiveChange, voice, catalog, language, autoSend])
 
   const cancelRecording = useCallback(() => {
-    controllerRef.current?.abort()
-    liveStreamRef.current?.dispose()
-    liveStreamRef.current = undefined
-    stopRef.current = undefined
-    if (timerRef.current !== undefined) {
-      clearInterval(timerRef.current)
-      timerRef.current = undefined
-    }
-    void recordingRef.current?.dispose()
-    recordingRef.current = undefined
-    controllerRef.current = undefined
-    liveCompletionResolveRef.current?.()
-    liveCompletionRef.current = undefined
-    liveCompletionResolveRef.current = undefined
-    liveErrorRef.current = undefined
-    liveDraftRevisionRef.current = undefined
+    activeRef.current?.release()
+    setPendingSend(undefined)
     setPhase('idle')
     setError(undefined)
     setRecordingSeconds(0)
@@ -270,13 +239,16 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, t,
     onActiveChange(false)
   }, [onActiveChange])
 
-  const retry = useCallback(() => {
-    setPhase('idle')
-    setError(undefined)
-    setRecordingSeconds(0)
-    setLevel(0)
-    onActiveChange(false)
-  }, [onActiveChange])
+  useEffect(() => {
+    const cancel = () => { if (activeRef.current) cancelRecording() }
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') cancel() }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('pagehide', cancel)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('pagehide', cancel)
+    }
+  }, [cancelRecording])
 
   const changeLanguage = useCallback((next: string) => {
     setLanguage(next)
@@ -342,7 +314,7 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, t,
   if (phase === 'recording') {
     return (
       <div style={styles.row}>
-        <button type="button" aria-label={t('stop')} onClick={() => void stopRecording()} style={styles.button}>
+        <button type="button" aria-label={t('stop')} onClick={() => void activeRef.current?.stop()} style={styles.button}>
           <StopIcon />
         </button>
         <span role="status">{t('recording', { seconds: recordingSeconds.toFixed(1) })}</span>
@@ -357,7 +329,7 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, t,
   return (
     <div style={styles.row}>
       <span role="status">{error !== undefined ? translateError(error) : ''}</span>
-      <button type="button" aria-label={t('retry')} onClick={retry} style={styles.button}>{t('retry')}</button>
+      <button type="button" aria-label={t('retry')} onClick={cancelRecording} style={styles.button}>{t('retry')}</button>
     </div>
   )
 }

@@ -15,9 +15,9 @@ export interface Config {
   autoSend: Volatile<boolean>
   /** Silence window in seconds. */
   silenceSeconds: Volatile<number>
-  /** Maximum decoded WAV bytes. */
+  /** Maximum decoded WAV bytes per request, including headers. */
   maxAudioBytes: number
-  /** Maximum recording duration in seconds. */
+  /** Maximum audio duration per request in seconds. */
   maxDurationSeconds: number
   /** Preparation timeout in milliseconds. */
   prepareTimeoutMs: number

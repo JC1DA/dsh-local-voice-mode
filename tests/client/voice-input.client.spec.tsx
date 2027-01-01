@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { InputActions } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { InputActions, InputState } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteResult, RemoteStreamHandle } from '@deepseek-ai/dsh-typert-protocol'
 import { VoiceInput, type VoiceActions, type VoiceInputProps } from '../../src/client/VoiceInput.tsx'
-import { Recording } from '../../src/client/audio.ts'
+import { Recording, SAMPLE_RATE, WAV_HEADER_BYTES } from '../../src/client/audio.ts'
 import { en, zh } from '../../src/client/locales.ts'
 import type { VoiceCatalog, VoiceLiveAudioChunk, VoiceLiveTranscript, VoiceLiveTranscriptionRequest, VoiceTranscript } from '../../src/shared/types.ts'
 
@@ -31,7 +31,7 @@ const catalog: VoiceCatalog = {
   language: 'en',
   autoSend: false,
   silenceSeconds: 1.5,
-  maxAudioBytes: 100,
+  maxAudioBytes: 4 * 1024 * 1024,
   maxDurationSeconds: 120,
 }
 
@@ -100,6 +100,8 @@ function fakeVoice(catalogValue: VoiceCatalog, updates = legacyUpdates) {
 
 function fixture(options: {
   readonly recording?: Recording
+  readonly createRecording?: VoiceInputProps['createRecording']
+  readonly useInput?: VoiceInputProps['useInput']
   readonly catalog?: VoiceCatalog
   readonly insertTextResult?: boolean
   readonly updates?: readonly VoiceLiveTranscript[]
@@ -112,11 +114,12 @@ function fixture(options: {
   const props: VoiceInputProps = {
     sessionId,
     inputActions,
+    useInput: options.useInput ?? (select => select({ draft: '', draftRev: 1, phase: 'plain', attachmentIds: [], occurrences: [], queue: [] })),
     locked: false,
     onActiveChange,
     t,
     voice: voice.actions,
-    createRecording: () => recording,
+    createRecording: options.createRecording ?? (() => recording),
   }
   const view = render(<VoiceInput {...props} />)
   return { props, recording, inputActions, voice, onActiveChange, view }
@@ -376,4 +379,271 @@ it('ignores the late final correction released by cancelling a live recording', 
   expect(voice.liveStream.dispose).toHaveBeenCalledTimes(1)
   expect(draft.read()).toBe('Before Blue after')
   expect(inputActions.submit).not.toHaveBeenCalled()
+})
+
+function liveSegment() {
+  const changes: VoiceLiveTranscript[] = []
+  let ready = Promise.withResolvers<void>()
+  let finalText = ''
+  const send = vi.fn(({ audioBase64 }: VoiceLiveAudioChunk) => {
+    sampleCounts.push((atob(audioBase64).length - WAV_HEADER_BYTES) / Int16Array.BYTES_PER_ELEMENT)
+  })
+  const sampleCounts: number[] = []
+  return {
+    async *[Symbol.asyncIterator]() {
+      while (true) {
+        if (!changes.length) {
+          ready = Promise.withResolvers<void>()
+          await ready.promise
+        }
+        const update = changes.shift()
+        if (!update) return
+        yield update
+        if (update.final) return
+      }
+    },
+    show(text: string, correction = text) {
+      changes.push(preview(text))
+      finalText = correction
+      ready.resolve()
+    },
+    sampleCounts,
+    send,
+    end: vi.fn(() => {
+      changes.push(preview(finalText, true))
+      ready.resolve()
+    }),
+    dispose: vi.fn(() => ready.resolve()),
+  }
+}
+
+async function continuousRecording(settings: Partial<VoiceCatalog> = {}) {
+  let onLevel!: (rms: number) => void
+  let onSamples!: (samples: Float32Array) => void
+  let draft = ''
+  let revision = 0
+  let phase: InputState['phase'] = 'plain'
+  const inputActions = fakeInputActions()
+  vi.mocked(inputActions.captureInsertion).mockImplementation(() => ({ start: draft.length, end: draft.length, draftRev: revision }))
+  vi.mocked(inputActions.insertText).mockImplementation((text, span) => {
+    if (span.draftRev !== revision || phase !== 'plain') return false
+    draft = draft.slice(0, span.start) + text + draft.slice(span.end)
+    revision++
+    return true
+  })
+  const submitted: string[] = []
+  vi.mocked(inputActions.submit).mockImplementation(() => {
+    submitted.push(draft)
+    phase = 'sending'
+  })
+  const recording = fakeRecording()
+  const segments: ReturnType<typeof liveSegment>[] = []
+  const { voice, view, props } = fixture({
+    recording, inputActions, catalog: { ...catalog, ...settings },
+    useInput: select => select({ draft, draftRev: revision, phase, attachmentIds: [], occurrences: [], queue: [] }),
+    createRecording(level, samples) {
+      onLevel = level
+      onSamples = samples!
+      return recording
+    },
+  })
+  voice.actions.transcribeLive.mockImplementation(() => {
+    const segment = liveSegment()
+    segments.push(segment)
+    return segment
+  })
+  await screen.findByText('Ready')
+  fireEvent.click(screen.getByLabelText('Dictate'))
+  await screen.findByLabelText('Stop')
+  return {
+    recording, inputActions, segments, submitted, voice,
+    draft: () => draft,
+    async show(text: string, finalText = text) {
+      await act(async () => { segments.at(-1)!.show(text, finalText) })
+    },
+    pause(silenceWindows = 15) {
+      act(() => {
+        onLevel(0.04)
+        for (let index = 0; index < silenceWindows; index++) onLevel(0)
+      })
+    },
+    silence() {
+      act(() => {
+        for (let index = 0; index < 50; index++) onLevel(0)
+      })
+    },
+    frames(count: number, samplesPerFrame = SAMPLE_RATE / 2) {
+      const samples = new Float32Array(samplesPerFrame)
+      act(() => {
+        for (let index = 0; index < count; index++) onSamples(samples)
+      })
+    },
+    settle(accepted: boolean) {
+      if (accepted) {
+        draft = ''
+        revision++
+      }
+      phase = 'plain'
+      view.rerender(<VoiceInput {...props} />)
+    },
+    changeSession() {
+      view.rerender(<VoiceInput {...props} sessionId={'two' as SessionId} />)
+    },
+    stop() { fireEvent.click(screen.getByLabelText('Stop')) },
+  }
+}
+
+it('keeps the same live draft and microphone through five seconds of silence in manual mode', async () => {
+  const session = await continuousRecording()
+  await session.show('First')
+  session.pause(50)
+  expect(session.segments).toHaveLength(1)
+  expect(session.recording.stopLive).not.toHaveBeenCalled()
+  await session.show('First second', 'First second.')
+  expect(session.draft()).toBe('First second')
+  session.stop()
+  await screen.findByLabelText('Dictate')
+  expect(session.draft()).toBe('First second.')
+  expect(session.submitted).toEqual([])
+  expect(session.recording.stopLive).toHaveBeenCalledTimes(1)
+  expect(session.recording.dispose).toHaveBeenCalledTimes(1)
+})
+
+it('keeps corrected words in order over 121 seconds and never sends at a stream limit', async () => {
+  const session = await continuousRecording({ language: 'vi', autoSend: true })
+  await session.show('Xin chào', 'Xin chào.')
+  session.frames(240)
+  expect(session.segments).toHaveLength(1)
+  session.frames(2)
+  expect(session.segments.map(segment => segment.sampleCounts.length)).toEqual([240, 2])
+  await session.show('Cảm ơn', 'Cảm ơn.')
+  expect(session.draft()).toBe('Xin chào. Cảm ơn')
+  expect(session.voice.actions.transcribeLive).toHaveBeenLastCalledWith({ language: 'vi' }, expect.any(AbortSignal))
+  expect(session.submitted).toEqual([])
+  expect(session.recording.start).toHaveBeenCalledTimes(1)
+  expect(session.recording.stopLive).not.toHaveBeenCalled()
+  session.stop()
+  await screen.findByLabelText('Dictate')
+  expect(session.submitted).toEqual(['Xin chào. Cảm ơn.'])
+})
+
+it('counts WAV headers, splits oversized frames and keeps joined characters at a byte boundary', async () => {
+  const session = await continuousRecording({ maxAudioBytes: WAV_HEADER_BYTES + 8, language: 'zh' })
+  await session.show('你')
+  session.frames(1, 4)
+  session.frames(1, 5)
+  expect(session.segments.map(segment => segment.sampleCounts)).toEqual([[4], [4], [1]])
+  await session.show('好')
+  expect(session.draft()).toBe('你好')
+  session.stop()
+  await screen.findByLabelText('Dictate')
+  expect(session.draft()).toBe('你好')
+})
+
+it('sends two messages across pauses and waits for a cleared draft while listening', async () => {
+  const session = await continuousRecording({ autoSend: true })
+  await session.show('First', 'First.')
+  session.pause()
+  await waitFor(() => expect(session.submitted).toEqual(['First.']))
+  session.silence()
+  expect(session.segments).toHaveLength(2)
+  session.frames(1)
+  await session.show('Second', 'Second.')
+  expect(session.draft()).toBe('First.')
+  expect(session.segments[1]!.send).toHaveBeenCalledOnce()
+  session.settle(true)
+  await waitFor(() => expect(session.draft()).toBe('Second'))
+  session.pause()
+  await waitFor(() => expect(session.submitted).toEqual(['First.', 'Second.']))
+  session.settle(true)
+  session.silence()
+  expect(session.recording.stopLive).not.toHaveBeenCalled()
+  expect(session.recording.dispose).not.toHaveBeenCalled()
+  session.stop()
+  await screen.findByLabelText('Dictate')
+  expect(session.submitted).toEqual(['First.', 'Second.'])
+  expect(session.recording.start).toHaveBeenCalledTimes(1)
+  expect(session.recording.stopLive).toHaveBeenCalledTimes(1)
+  expect(session.recording.dispose).toHaveBeenCalledTimes(1)
+})
+
+it('flushes the last message once when Stop arrives during a pending send', async () => {
+  const session = await continuousRecording({ autoSend: true })
+  await session.show('First')
+  session.pause()
+  await waitFor(() => expect(session.submitted).toEqual(['First']))
+  await session.show('Next', 'Next.')
+  session.stop()
+  expect(session.recording.stopLive).toHaveBeenCalledOnce()
+  session.settle(true)
+  await screen.findByLabelText('Dictate')
+  expect(session.submitted).toEqual(['First', 'Next.'])
+})
+
+it('skips an empty result and uses the configured silence window for the next message', async () => {
+  const session = await continuousRecording({ autoSend: true, silenceSeconds: 2 })
+  session.silence()
+  session.pause(19)
+  expect(session.segments).toHaveLength(1)
+  session.silence()
+  await session.show('Next')
+  expect(session.submitted).toEqual([])
+  expect(session.draft()).toBe('Next')
+  session.pause(20)
+  await waitFor(() => expect(session.submitted).toEqual(['Next']))
+  session.settle(true)
+  session.stop()
+  await screen.findByLabelText('Dictate')
+  expect(session.submitted).toEqual(['Next'])
+})
+
+it('keeps a rejected draft without mixing in later words or retrying the send', async () => {
+  const session = await continuousRecording({ autoSend: true })
+  await session.show('Unsent')
+  session.pause()
+  await waitFor(() => expect(session.submitted).toHaveLength(1))
+  await session.show('Another')
+  session.settle(false)
+  await screen.findByText('Dictation stopped. Check the unsent draft.')
+  expect(session.draft()).toBe('Unsent')
+  expect(session.submitted).toEqual(['Unsent'])
+  expect(session.recording.dispose).toHaveBeenCalledOnce()
+})
+
+it('cancels both streams and ignores late words at a pause', async () => {
+  const session = await continuousRecording({ autoSend: true })
+  await session.show('Tentative', 'Final')
+  session.pause()
+  fireEvent.click(screen.getByLabelText('Cancel'))
+  await screen.findByLabelText('Dictate')
+  expect(session.segments).toHaveLength(2)
+  for (const segment of session.segments) expect(segment.dispose).toHaveBeenCalledOnce()
+  expect(session.draft()).toBe('Tentative')
+  expect(session.submitted).toEqual([])
+  expect(session.recording.dispose).toHaveBeenCalledOnce()
+})
+
+it('discards the next phrase on a session change during submission', async () => {
+  const session = await continuousRecording({ autoSend: true })
+  await session.show('First')
+  session.pause()
+  await waitFor(() => expect(session.submitted).toEqual(['First']))
+  await session.show('Next')
+  session.changeSession()
+  await screen.findByLabelText('Dictate')
+  expect(session.recording.dispose).toHaveBeenCalledOnce()
+  expect(session.segments[1]!.dispose).toHaveBeenCalledOnce()
+  expect(session.draft()).toBe('First')
+  expect(session.submitted).toHaveLength(1)
+})
+
+it.each(['Escape', 'pagehide'])('releases the microphone without submitting on %s', async (event) => {
+  const session = await continuousRecording({ autoSend: true })
+  await session.show('Draft', 'Correction')
+  if (event === 'Escape') fireEvent.keyDown(window, { key: 'Escape' })
+  else fireEvent(window, new Event('pagehide'))
+  await screen.findByLabelText('Dictate')
+  expect(session.recording.dispose).toHaveBeenCalledOnce()
+  expect(session.submitted).toHaveLength(0)
+  expect(session.draft()).toBe('Draft')
 })

@@ -8,9 +8,9 @@ export interface SilenceOptions {
   readonly silenceThreshold: number
   /** Duration of one RMS window in milliseconds. */
   readonly windowMilliseconds: number
-  /** Continuous silence after speech that stops the recording, in seconds. */
+  /** Continuous silence after speech that triggers auto-send, in seconds. */
   readonly silenceSeconds: number
-  /** Minimum recording duration before a stop decision, in seconds. */
+  /** Minimum time before a message can end, in seconds. */
   readonly minRecordingSeconds: number
 }
 
@@ -51,7 +51,7 @@ export class SilenceDetector {
   /**
    * Feed one RMS window.
    * @param rms - measured RMS level.
-   * @returns whether the silence window has expired and the recording should stop.
+   * @returns whether the silence window has expired and the message can end.
    */
   feed(rms: number): boolean {
     this.windowCount++
