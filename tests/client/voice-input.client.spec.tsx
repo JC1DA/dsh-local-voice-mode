@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createPortal } from 'react-dom'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -8,6 +8,7 @@ import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteResult, RemoteStreamHandle } from '@deepseek-ai/dsh-typert-protocol'
 import { VoiceInput, type VoiceActions, type VoiceInputProps } from '../../src/client/VoiceInput.tsx'
 import { Recording, SAMPLE_RATE, WAV_HEADER_BYTES } from '../../src/client/audio.ts'
+import { CHUNK_LIMIT_KEY } from '../../src/client/chunk-limit.ts'
 import { en, zh } from '../../src/client/locales.ts'
 import { LANGUAGES } from '../../src/shared/languages.ts'
 import { voiceCatalogSchema, voiceCatalogStrictSchema } from '../../src/typert.schemas.ts'
@@ -184,9 +185,61 @@ function editableDraft() {
   }
 }
 
+beforeEach(() => {
+  const preferences = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => preferences.get(key) ?? null,
+    setItem: (key: string, value: string) => { preferences.set(key, value) },
+  })
+})
+
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   vi.clearAllMocks()
+})
+
+function openChunkSlider(): HTMLInputElement {
+  fireEvent.click(screen.getByRole('button', { name: /^Voice settings,/ }))
+  return screen.getByRole<HTMLInputElement>('slider', { name: 'Max chunks' })
+}
+
+it('remembers the slider in this browser without changing Host settings or starting dictation', async () => {
+  const { voice, view, recording } = fixture()
+  const slider = openChunkSlider()
+  expect([slider.min, slider.max, slider.step, slider.value]).toEqual(['50', '240', '10', '100'])
+  expect(slider.getAttribute('aria-valuetext')).toBe('100 chunks, about 50 seconds')
+  fireEvent.change(slider, { target: { value: '50' } })
+  await screen.findByText('Ready')
+  expect(slider.value).toBe('50')
+  expect(slider.getAttribute('aria-valuetext')).toBe('50 chunks, about 25 seconds')
+  expect(voice.actions.configure).not.toHaveBeenCalled()
+  expect(recording.start).not.toHaveBeenCalled()
+  view.unmount()
+  fixture()
+  await screen.findByText('Ready')
+  expect(openChunkSlider().value).toBe('50')
+})
+
+it.each(['40', '250', '55', '100.5', 'invalid'])('uses the default for invalid saved limit %s', async value => {
+  window.localStorage.setItem(CHUNK_LIMIT_KEY, value)
+  fixture()
+  await screen.findByText('Ready')
+  expect(openChunkSlider().value).toBe('100')
+})
+
+it('keeps the selected count in memory if browser storage is blocked', async () => {
+  const blocked = () => { throw new DOMException('Blocked', 'SecurityError') }
+  vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked })
+  const { voice } = fixture()
+  await screen.findByText('Ready')
+  const slider = openChunkSlider()
+  expect(slider.value).toBe('100')
+  fireEvent.change(slider, { target: { value: '130' } })
+  expect(screen.getByRole('status').textContent).toBe(en.chunkLimitUnsaved)
+  fireEvent.keyDown(slider, { key: 'Escape' })
+  expect(openChunkSlider().value).toBe('130')
+  expect(voice.actions.configure).not.toHaveBeenCalled()
 })
 
 it('groups saved preferences beside a separate microphone and shows when Auto send is on', async () => {
@@ -354,7 +407,16 @@ it('returns from search with Tab without selecting the highlighted language', as
   fireEvent.change(search, { target: { value: 'Chinese' } })
   fireEvent.keyDown(search, { key: 'Tab' })
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Language English' }))
-  fireEvent.keyDown(screen.getByRole('switch'), { key: 'Tab' })
+  const toggle = screen.getByRole('switch')
+  expect(fireEvent.keyDown(toggle, { key: 'Tab' })).toBe(true)
+  fireEvent.keyDown(toggle, { key: 'ArrowDown' })
+  const slider = screen.getByRole('slider')
+  expect(document.activeElement).toBe(slider)
+  for (const key of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']) {
+    expect(fireEvent.keyDown(slider, { key })).toBe(true)
+    expect(document.activeElement).toBe(slider)
+  }
+  fireEvent.keyDown(slider, { key: 'Tab' })
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(voice.actions.configure).not.toHaveBeenCalled()
 })
@@ -483,6 +545,7 @@ function liveSegment() {
   const changes: VoiceLiveTranscript[] = []
   let ready = Promise.withResolvers<void>()
   let finalText = ''
+  let timedFinal: VoiceLiveTranscript | undefined
   const send = vi.fn(({ audioBase64 }: VoiceLiveAudioChunk) => {
     sampleCounts.push((atob(audioBase64).length - WAV_HEADER_BYTES) / Int16Array.BYTES_PER_ELEMENT)
   })
@@ -505,6 +568,11 @@ function liveSegment() {
       finalText = correction
       ready.resolve()
     },
+    timed(update: VoiceLiveTranscript) {
+      changes.push(update)
+      timedFinal = { ...update, final: true }
+      ready.resolve()
+    },
     confirm(audioSeconds: number) {
       changes.push({ audioSeconds, language: 'en', text: '', final: false })
       ready.resolve()
@@ -512,14 +580,14 @@ function liveSegment() {
     sampleCounts,
     send,
     end: vi.fn(() => {
-      changes.push(preview(finalText, true))
+      changes.push(timedFinal ?? preview(finalText, true))
       ready.resolve()
     }),
     dispose: vi.fn(() => ready.resolve()),
   }
 }
 
-async function continuousRecording(settings: Partial<VoiceCatalog> = {}) {
+async function continuousRecording(settings: Partial<VoiceCatalog> = {}, maxChunks?: number) {
   let onLevel!: (rms: number) => void
   let onSamples!: (samples: Float32Array) => void
   let draft = ''
@@ -555,6 +623,7 @@ async function continuousRecording(settings: Partial<VoiceCatalog> = {}) {
     return segment
   })
   await screen.findByText('Ready')
+  if (maxChunks !== undefined) fireEvent.change(openChunkSlider(), { target: { value: String(maxChunks) } })
   fireEvent.click(screen.getByLabelText('Dictate'))
   await screen.findByLabelText('Stop')
   return {
@@ -562,6 +631,15 @@ async function continuousRecording(settings: Partial<VoiceCatalog> = {}) {
     draft: () => draft,
     async show(text: string, finalText = text) {
       await act(async () => { segments.at(-1)!.show(text, finalText) })
+    },
+    async timed(audioSeconds: number, words: readonly [string, number, number][]) {
+      let value = ''
+      const wordTimings = words.map(([text, startSeconds, endSeconds]) => {
+        const startOffset = value.length
+        value += text
+        return { startSeconds, endSeconds, startOffset: startOffset + text.length - text.trimStart().length, endOffset: value.length }
+      })
+      await act(async () => { segments.at(-1)!.timed({ ...preview(value), audioSeconds, wordTimings }) })
     },
     pause(silenceWindows = 15) {
       act(() => {
@@ -574,8 +652,8 @@ async function continuousRecording(settings: Partial<VoiceCatalog> = {}) {
         for (let index = 0; index < 50; index++) onLevel(0)
       })
     },
-    frames(count: number, samplesPerFrame = SAMPLE_RATE / 2) {
-      const samples = new Float32Array(samplesPerFrame)
+    frames(count: number, samplesPerFrame = SAMPLE_RATE / 2, amplitude = 0) {
+      const samples = new Float32Array(samplesPerFrame).fill(amplitude)
       act(() => {
         for (let index = 0; index < count; index++) onSamples(samples)
       })
@@ -611,8 +689,44 @@ it('keeps the same live draft and microphone through five seconds of silence in 
   expect(session.recording.dispose).toHaveBeenCalledTimes(1)
 })
 
+it('counts short silent frames and opens the next stream only on frame 101 by default', async () => {
+  const session = await continuousRecording()
+  await session.show('First')
+  session.frames(100, 80)
+  expect(session.segments).toHaveLength(1)
+  session.frames(101, 80)
+  expect(session.segments.map(segment => segment.sampleCounts.length)).toEqual([100, 100, 1])
+  await session.show('second')
+  expect(session.draft()).toBe('First second')
+  session.stop()
+  await screen.findByLabelText('Dictate')
+  expect(session.submitted).toEqual([])
+})
+
+it('uses the slider limit across a pause and submits only at the pause and Stop', async () => {
+  const session = await continuousRecording({ autoSend: true }, 50)
+  session.frames(50, 320)
+  await session.show('One')
+  expect(session.segments).toHaveLength(1)
+  session.frames(1, 320)
+  await session.show('two')
+  expect(session.draft()).toBe('One two')
+  expect(session.submitted).toEqual([])
+  expect(session.recording.stopLive).not.toHaveBeenCalled()
+  session.pause()
+  await waitFor(() => expect(session.submitted).toEqual(['One two']))
+  session.settle(true)
+  session.frames(50, 320)
+  expect(session.segments.map(segment => segment.sampleCounts.length)).toEqual([50, 1, 50])
+  await session.show('Three')
+  session.stop()
+  await screen.findByLabelText('Dictate')
+  expect(session.submitted).toEqual(['One two', 'Three'])
+  expect(session.recording.start).toHaveBeenCalledOnce()
+})
+
 it('keeps corrected words in order over 121 seconds and never sends at a stream limit', async () => {
-  const session = await continuousRecording({ language: 'vi', autoSend: true })
+  const session = await continuousRecording({ language: 'vi', autoSend: true }, 240)
   await session.show('Xin chào', 'Xin chào.')
   session.frames(240)
   expect(session.segments).toHaveLength(1)
@@ -627,6 +741,78 @@ it('keeps corrected words in order over 121 seconds and never sends at a stream 
   session.stop()
   await screen.findByLabelText('Dictate')
   expect(session.submitted).toEqual(['Xin chào. Cảm ơn.'])
+})
+
+it('replays two seconds within the cap, corrects a clipped word and keeps a spoken repeat', async () => {
+  const session = await continuousRecording({ autoSend: true }, 50)
+  session.frames(46)
+  for (const level of [0.1, 0.2, 0.3, 0.4]) session.frames(1, 8000, level)
+  await session.timed(25, [['A', 21, 22], [' very', 23.4, 23.7], [' very', 24, 24.4], [' beau', 24.6, 25]])
+  session.frames(1, 8000, 0.5)
+  const [first, second] = session.segments
+  expect(second!.send.mock.calls.slice(0, 4)).toEqual(first!.send.mock.calls.slice(-4))
+  expect(second!.sampleCounts).toHaveLength(5)
+  await session.timed(2, [['Very', 0.4, 0.7], [' very', 1, 1.4]])
+  expect(session.draft()).toBe('A very very beau')
+  await session.timed(2.5, [['Very', 0.4, 0.7], [' very', 1.04, 1.4], [' beautiful', 1.6, 2.4]])
+  expect(session.draft()).toBe('A very very beautiful')
+  session.frames(45)
+  expect(session.segments).toHaveLength(2)
+  session.frames(1)
+  expect(session.segments.map(segment => segment.sampleCounts.length)).toEqual([50, 50, 1])
+  await session.show('day')
+  expect(session.submitted).toEqual([])
+  session.stop()
+  await screen.findByLabelText('Dictate')
+  expect(session.submitted).toEqual(['A very very beautiful day'])
+})
+
+it('uses timing when the only word at the cutoff changes spelling and never replays across messages', async () => {
+  const session = await continuousRecording({ maxDurationSeconds: 4, autoSend: true })
+  session.frames(8, 8000, 0.1)
+  await session.timed(4, [['Check', 1, 1.4], [' Mike', 3.6, 4]])
+  session.frames(1, 8000, 0.1)
+  await session.timed(2.5, [['microphone', 1.56, 2.4]])
+  expect(session.draft()).toBe('Check microphone')
+  session.pause()
+  await waitFor(() => expect(session.submitted).toEqual(['Check microphone']))
+  session.settle(true)
+  session.frames(1, 8000, 0.1)
+  expect(session.segments.map(segment => segment.sampleCounts.length)).toEqual([8, 5, 1])
+  session.stop()
+  await screen.findByLabelText('Dictate')
+  expect(session.submitted).toHaveLength(1)
+})
+
+it('keeps joined characters and releases replayed chunks through the paced upload queue', async () => {
+  const session = await continuousRecording({ maxDurationSeconds: 4, language: 'zh', liveChunkAcknowledgements: true })
+  const first = session.segments[0]!
+  session.frames(8, 8000, 0.1)
+  await act(async () => { for (let index = 1; index <= 6; index++) first.confirm(index / 2) })
+  await session.timed(4, [['你', 2.4, 2.6], ['好', 3, 3.4], ['世', 3.8, 4]])
+  session.frames(1, 8000, 0.1)
+  const second = session.segments[1]!
+  expect(second.sampleCounts).toHaveLength(2)
+  await act(async () => { second.confirm(1) })
+  expect(second.sampleCounts).toHaveLength(4)
+  await act(async () => { second.confirm(2) })
+  expect(second.sampleCounts).toHaveLength(5)
+  await session.timed(2.5, [['你', 0.4, 0.6], ['好', 1, 1.4], ['世', 1.8, 2.1], ['界', 2.1, 2.4]])
+  session.stop()
+  await screen.findByLabelText('Dictate')
+  expect(session.draft()).toBe('你好世界')
+})
+
+it('skips replay for an older Host and preserves intentional repeats between sessions', async () => {
+  const session = await continuousRecording({ maxDurationSeconds: 4 })
+  session.frames(8, 8000, 0.1)
+  await session.show('Go')
+  session.frames(1, 8000, 0.1)
+  await session.show('go')
+  expect(session.segments.map(segment => segment.sampleCounts.length)).toEqual([8, 1])
+  expect(session.draft()).toBe('Go go')
+  session.stop()
+  await screen.findByLabelText('Dictate')
 })
 
 it('counts WAV headers, splits oversized frames and keeps joined characters at a byte boundary', async () => {

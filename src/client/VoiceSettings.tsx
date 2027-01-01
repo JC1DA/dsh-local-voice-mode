@@ -1,6 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import type { GlobalStandardProps, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { LANGUAGES, languageByCode, type LanguageCode } from '../shared/languages.ts'
+import { LIVE_CHUNK_SECONDS } from './audio.ts'
+import { CHUNK_STEP, MAX_CHUNKS, MIN_CHUNKS } from './chunk-limit.ts'
 import type { NS } from './locales.ts'
 
 interface VoiceSettingsProps {
@@ -8,6 +10,9 @@ interface VoiceSettingsProps {
   readonly t: TranslateNS<typeof NS>
   readonly language: string
   readonly autoSend: boolean
+  readonly maxChunks: number
+  readonly chunkLimitSaved: boolean
+  readonly onChunkLimitChange: (count: number) => void
   readonly onLanguageChange: (language: LanguageCode) => void
   readonly onAutoSendChange: (enabled: boolean) => void
 }
@@ -23,7 +28,10 @@ function Chevron() {
 }
 
 /** The slot's portal keeps the chooser clear of the composer's overflow clips. */
-export function VoiceSettings({ useDocumentPortal, t, language, autoSend, onLanguageChange, onAutoSendChange }: VoiceSettingsProps) {
+export function VoiceSettings({
+  useDocumentPortal, t, language, autoSend, maxChunks, chunkLimitSaved,
+  onLanguageChange, onAutoSendChange, onChunkLimitChange,
+}: VoiceSettingsProps) {
   const Portal = useDocumentPortal()
   const id = useId()
   const anchor: CSSProperties & { '--ds-voice-anchor': string } = {
@@ -33,6 +41,8 @@ export function VoiceSettings({ useDocumentPortal, t, language, autoSend, onLang
   const menu = useRef<HTMLDivElement>(null)
   const languageButton = useRef<HTMLButtonElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
+  const slider = useRef<HTMLInputElement>(null)
+  const seconds = maxChunks * LIVE_CHUNK_SECONDS
   const [panel, setPanel] = useState<Panel>('closed')
   const open = panel !== 'closed'
   const name = languageByCode(language)?.name ?? language
@@ -64,14 +74,17 @@ export function VoiceSettings({ useDocumentPortal, t, language, autoSend, onLang
 
   function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
     if (event.nativeEvent.isComposing) return
-    const lastInDirection = event.shiftKey ? languageButton : toggle
+    const lastInDirection = event.shiftKey ? languageButton : slider
     if (event.key === 'Escape') {
       if (panel === 'languages') setPanel('settings')
       else close()
     } else if (event.key === 'Tab' && panel === 'settings' && event.target === lastInDirection.current) {
       close()
+    } else if (event.target === slider.current) {
+      return
     } else if (panel === 'settings' && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
-      const next = event.target === languageButton.current ? toggle : languageButton
+      const fromLanguage = event.target === languageButton.current
+      const next = event.key === 'ArrowDown' ? (fromLanguage ? toggle : slider) : (fromLanguage ? slider : languageButton)
       next.current?.focus()
     } else if (event.key === 'ArrowRight' && event.target === languageButton.current) {
       setPanel('languages')
@@ -125,6 +138,20 @@ export function VoiceSettings({ useDocumentPortal, t, language, autoSend, onLang
                   {t('autoSend')}
                   <span className="ds-voice-track" aria-hidden="true" />
                 </button>
+                <div className="ds-voice-chunks">
+                  <div className="ds-voice-row">
+                    <label htmlFor={`${id}-chunks`}>{t('maxChunks')}</label>
+                    <span className="ds-voice-value">{maxChunks} · ≈{t('seconds', { seconds })}</span>
+                  </div>
+                  <input
+                    ref={slider} id={`${id}-chunks`} type="range"
+                    min={MIN_CHUNKS} max={MAX_CHUNKS} step={CHUNK_STEP} value={maxChunks}
+                    aria-valuetext={t('chunkDuration', { count: maxChunks, seconds })}
+                    onChange={event => onChunkLimitChange(event.currentTarget.valueAsNumber)}
+                  />
+                  <div className="ds-voice-bounds" aria-hidden="true"><span>{MIN_CHUNKS}</span><span>{MAX_CHUNKS}</span></div>
+                  {!chunkLimitSaved && <div role="status">{t('chunkLimitUnsaved')}</div>}
+                </div>
               </>
             ) : (
               <LanguagePicker

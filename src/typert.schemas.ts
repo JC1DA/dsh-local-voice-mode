@@ -40,9 +40,16 @@ export const voiceLiveTranscriptionRequestSchema = z.object({
 export const voiceLiveAudioChunkSchema = z.object({
   audioBase64: z.string(),
 })
+const wordTimingFields = {
+  startSeconds: z.number(),
+  endSeconds: z.number(),
+  startOffset: z.number().int().nonnegative(),
+  endOffset: z.number().int().nonnegative(),
+}
 export const voiceLiveTranscriptSchema = z.object({
   text: z.string(),
   preview: z.string().optional(),
+  wordTimings: z.array(z.object(wordTimingFields)).optional(),
   final: z.boolean(),
   audioSeconds: z.number(),
   language: z.string(),
@@ -96,6 +103,7 @@ export const voiceLiveAudioChunkStrictSchema = z.strictObject({
 export const voiceLiveTranscriptStrictSchema = z.strictObject({
   text: z.string(),
   preview: z.string().optional(),
+  wordTimings: z.array(z.strictObject(wordTimingFields)).optional(),
   final: z.boolean(),
   audioSeconds: z.number(),
   language: z.string(),

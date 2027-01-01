@@ -30,6 +30,12 @@ The live result carries the language, elapsed audio time, newly confirmed `text`
 The Client uses the preview when present, including an empty preview. The final update sets `final` to true.
 The Host sends this update even if the preview has not changed.
 
+The optional `wordTimings` array covers words near the start of the preview.
+The final result also includes words near the end. Each edge covers up to two seconds of context.
+`startSeconds` and `endSeconds` refer to this stream. `startOffset` and `endOffset` index UTF-16 units in `preview`.
+The end offset is exclusive. An empty timing array on a progress update indicates support without changing the text.
+The Client can replay the end of one stream at the start of another. Each stream has its own limits.
+
 The Client receives `RemoteResult<T>` for direct methods. The Client receives `RemoteStreamHandle<VoiceCatalog, never>` for `follow`. The Client throws the error branch.
 
 The Typert artifacts are hand-written. `src/typert.methods.ts` holds the method map. `src/typert.schemas.ts` holds the Zod schemas. `src/typert.host.ts` exports the Host manifest. `src/typert.remote-client.ts` exports the Client contribution. The build does not generate these artifacts.

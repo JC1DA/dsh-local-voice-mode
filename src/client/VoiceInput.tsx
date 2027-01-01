@@ -16,6 +16,7 @@ import type {
 import { VoiceSettings } from './VoiceSettings.tsx'
 import { voiceStyles } from './voice-styles.ts'
 import { Recording, RecordingError } from './audio.ts'
+import { isChunkLimit, readChunkLimit, saveChunkLimit } from './chunk-limit.ts'
 import { LiveDictation } from './live-dictation.ts'
 import { SilenceDetector, DEFAULT_SILENCE_OPTIONS } from './silence.ts'
 import { NS, type VoiceModeKey } from './locales.ts'
@@ -66,6 +67,8 @@ export function VoiceInput({ sessionId, inputActions, useInput, useDocumentPorta
   const [phase, setPhase] = useState<VoicePhase>('idle')
   const [language, setLanguage] = useState('en')
   const [autoSend, setAutoSend] = useState(false)
+  const [maxChunks, setMaxChunks] = useState(readChunkLimit)
+  const [chunkLimitSaved, setChunkLimitSaved] = useState(true)
   const [catalog, setCatalog] = useState<VoiceCatalog | undefined>()
   const [error, setError] = useState<string | undefined>()
   const [recordingSeconds, setRecordingSeconds] = useState(0)
@@ -215,7 +218,7 @@ export function VoiceInput({ sessionId, inputActions, useInput, useDocumentPorta
         return fail(error instanceof RecordingError ? error : new RecordingError('unavailable'))
       }
       if (signal.aborted) return
-      live = new LiveDictation(() => voice.transcribeLive({ language: selectedLanguage }, signal), settings)
+      live = new LiveDictation(() => voice.transcribeLive({ language: selectedLanguage }, signal), settings, maxChunks)
       setPhase('recording')
       setRecordingSeconds(0)
       const startedAt = Date.now()
@@ -229,7 +232,7 @@ export function VoiceInput({ sessionId, inputActions, useInput, useDocumentPorta
     } catch (error) {
       fail(error)
     }
-  }, [phase, locked, inputActions, createRecording, onActiveChange, voice, catalog, language, autoSend])
+  }, [phase, locked, inputActions, createRecording, onActiveChange, voice, catalog, language, autoSend, maxChunks])
 
   const cancelRecording = useCallback(() => {
     activeRef.current?.release()
@@ -262,6 +265,12 @@ export function VoiceInput({ sessionId, inputActions, useInput, useDocumentPorta
     void voice.configure({ autoSend: next })
   }, [voice])
 
+  function changeChunkLimit(count: number): void {
+    if (!isChunkLimit(count)) return
+    setMaxChunks(count)
+    setChunkLimitSaved(saveChunkLimit(count))
+  }
+
   const prepare = useCallback(() => {
     void voice.prepare().then((result) => { if (!result.ok) setError(result.error.message) })
   }, [voice])
@@ -288,6 +297,9 @@ export function VoiceInput({ sessionId, inputActions, useInput, useDocumentPorta
           t={t}
           language={language}
           autoSend={autoSend}
+          maxChunks={maxChunks}
+          chunkLimitSaved={chunkLimitSaved}
+          onChunkLimitChange={changeChunkLimit}
           onLanguageChange={changeLanguage}
           onAutoSendChange={changeAutoSend}
         />

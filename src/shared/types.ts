@@ -76,12 +76,25 @@ export interface VoiceLiveAudioChunk {
   readonly audioBase64: string
 }
 
+/** The Client can reuse this much audio at the start of a new stream. */
+export const MAX_OVERLAP_SECONDS = 2
+
+/** One TinyASR word in stream time and UTF-16 offsets into the current preview. */
+export interface VoiceWordTiming {
+  readonly startSeconds: number
+  readonly endSeconds: number
+  readonly startOffset: number
+  readonly endOffset: number
+}
+
 /** One text piece released during live transcription. */
 export interface VoiceLiveTranscript {
   /** Newly confirmed words with their leading separator, if any. */
   readonly text: string
   /** Complete preview of this stream so far. Replace the last preview instead of appending text when present. */
   readonly preview?: string
+  /** Word positions near the start of the preview and, on finish, near the end. */
+  readonly wordTimings?: readonly VoiceWordTiming[]
   /** Whether the stream has finished. */
   readonly final: boolean
   /** Total audio duration received so far. */

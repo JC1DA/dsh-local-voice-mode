@@ -301,7 +301,7 @@ export class TinyAsrPreparation extends EventEmitter {
     chunks: AsyncIterable<Float32Array>,
     language: string,
     signal: AbortSignal,
-  ): AsyncIterable<Pick<VoiceLiveTranscript, 'text' | 'preview' | 'language' | 'final'>> {
+  ): AsyncIterable<Pick<VoiceLiveTranscript, 'text' | 'preview' | 'wordTimings' | 'language' | 'final'>> {
     const pack = packForLanguage(language)
     if (pack === undefined) throw new PreparationError('integrity', `Unsupported language ${language}`)
     await this.preparePack(pack, signal)
@@ -319,16 +319,17 @@ export class TinyAsrPreparation extends EventEmitter {
         const update = transcript.apply(response.events, false)
         if (update.text === '' && update.preview === previousPreview) {
           // Silence still releases upload capacity. Omitting preview keeps the current draft intact.
-          yield { text: '', language: response.language, final: false }
+          yield { text: '', wordTimings: [], language: response.language, final: false }
           continue
         }
         previousPreview = update.preview
-        yield { ...update, language: response.language, final: false }
+        yield { ...update, wordTimings: transcript.edgeTimings(false), language: response.language, final: false }
       }
       const response = await this.waitForStreamResponse(worker, id, 'stream-finished', signal, { type: 'stream-finish', id })
       if (response.type !== 'stream-finished') throw new PreparationError('unknown', 'TinyASR returned an invalid final response')
       finished = true
-      yield { ...transcript.apply(response.events, true), language: response.language, final: true }
+      const update = transcript.apply(response.events, true)
+      yield { ...update, wordTimings: transcript.edgeTimings(true), language: response.language, final: true }
     } finally {
       if (!finished) worker.postMessage({ type: 'stream-cancel', id } satisfies StreamCancelMessage)
     }

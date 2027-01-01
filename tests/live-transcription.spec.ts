@@ -49,6 +49,15 @@ describe('live transcription Remote contract', () => {
     }
   })
 
+  it('carries optional word times and rejects negative text offsets', () => {
+    const word = { startOffset: 0, endOffset: 4, startSeconds: 0.3, endSeconds: 0.7 }
+    const update = { text: '', preview: 'Blue', final: false, audioSeconds: 1, language: 'en', wordTimings: [word] }
+    for (const schema of [voiceLiveTranscriptSchema, voiceLiveTranscriptStrictSchema]) {
+      expect(schema.parse(update)).toEqual(update)
+      expect(schema.safeParse({ ...update, wordTimings: [{ ...word, startOffset: -1 }] }).success).toBe(false)
+    }
+  })
+
   it('rejects undeclared live fields', () => {
     expect(() => voiceLiveAudioChunkStrictSchema.parse({ audioBase64: 'UklGRg==', language: 'en' })).toThrow()
     expect(() => voiceLiveTranscriptStrictSchema.parse({
@@ -76,6 +85,20 @@ describe('TinyASR word spacing', () => {
 })
 
 describe('TinyASR live updates', () => {
+  it('maps edge words to UTF-16 offsets after partial corrections, commits and paragraph formatting', () => {
+    const transcript = new LiveTranscript()
+    transcript.apply([{ type: 'partial', open: [], tail: words('Wrong') }], false)
+    transcript.apply([{ type: 'commit', words: words('A😀') }], false)
+    transcript.apply([{ type: 'partial', open: [{ text: '好', start: 1, end: 2, join: true }], tail: [] }], false)
+    expect(transcript.edgeTimings(false)).toEqual([
+      { startOffset: 0, endOffset: 3, startSeconds: 0, endSeconds: 1 },
+      { startOffset: 3, endOffset: 4, startSeconds: 1, endSeconds: 2 },
+    ])
+    const final = transcript.apply([{ type: 'replace', words: words('A😀', 'B', 'C', '\n\n', 'Một', 'hai') }], true)
+    const edgeWords = transcript.edgeTimings(true).map(word => final.preview.slice(word.startOffset, word.endOffset))
+    expect(edgeWords).toEqual(['A😀', 'B', 'Một', 'hai'])
+  })
+
   it('replaces the open words and tail and emits only the new confirmed text', () => {
     const transcript = new LiveTranscript()
     const partial = { type: 'partial', open: words('Blue'), tail: words('car') } as const

@@ -52,9 +52,9 @@ The Host and Client share one package. The package manifest declares both the bu
 2. The browser asks for microphone access. The plugin captures short PCM frames and measures the RMS level.
 3. Web Audio resamples each frame to 16 kHz mono float32.
 4. The plugin encodes each frame as a canonical PCM16 WAV and sends it to the Host as base64.
-5. The Host validates each WAV and feeds each chunk once to TinyASR in the selected language.
+5. The Host validates each WAV and feeds the audio to TinyASR in the selected language.
 6. The Host separates words with spaces unless TinyASR marks a join or line break. The Client updates the dictated range.
-7. The Client opens another stream before a chunk exceeds the Host limits. The microphone and timer continue.
+7. The Client opens another stream before a chunk exceeds the selected count or a Host limit. The microphone and timer continue.
 8. With auto-send on, a pause after speech ends one message. The Client submits the draft and keeps listening.
 9. Stop releases the microphone and finishes the last message. Auto-send submits any remaining words once.
 
@@ -74,7 +74,7 @@ sequenceDiagram
         W->>H: Word events
         H->>C: Updated preview and new confirmed words
         C->>C: Update dictated range
-        opt Host stream limit
+        opt Chunk count or Host limit
             C->>H: Finish stream and continue in another stream
         end
         opt Auto-send on and silence after speech
@@ -135,7 +135,9 @@ Stop releases the microphone immediately and lets the Host finish the remaining 
 
 The Host limits each stream to 120 seconds and 4 MiB by default. Each WAV header counts toward the byte limit.
 The Client continues in another stream without sending the message or closing the microphone.
-TinyASR can split a word at a stream boundary.
+If speech continues across a limit, the Client can replay up to two seconds in the next stream.
+The Client uses word times to correct the end of the draft. Recognition errors can still occur.
+Replayed chunks count toward all limits. A pause that sends a message clears the overlap.
 
 ### Sending the transcript
 
@@ -205,7 +207,7 @@ Deployment values live in the plugin row in `cordis.patch.yml`. The plugin valid
 
 ### User preferences
 
-User preferences live in the plugin UI. The plugin persists them with the Settings service. They survive page reloads and plugin reloads.
+The Settings service saves language and Auto send preferences. The browser saves **Max chunks** for this site only.
 
 | Preference | Default | Meaning |
 | --- | --- | --- |
@@ -216,6 +218,10 @@ User preferences live in the plugin UI. The plugin persists them with the Settin
 Click the language name beside the microphone to open **Voice settings**. A narrow toolbar shows the language code.
 Choose **Language** to search by name or code. A check marks the current language.
 Use the **Auto send** switch to change how the composer sends messages. A blue send icon appears when this setting is on.
+Move **Max chunks** below **Auto send** to select 50 to 240 chunks in steps of 10.
+The default is 100 chunks, about 50 seconds. Silence and short chunks count.
+This setting limits each stream. Live words appear while you speak. Recording continues until you stop it.
+If the browser blocks storage, the selection applies to the current page.
 Press Escape to go back one level. Click outside the menu to close it.
 
 ## Usage
@@ -299,7 +305,9 @@ ds_voice_mode/
 │       ├── VoiceSettings.tsx
 │       ├── voice-styles.ts
 │       ├── audio.ts
+│       ├── chunk-limit.ts
 │       ├── live-dictation.ts
+│       ├── overlap.ts
 │       ├── silence.ts
 │       └── locales.ts
 ├── scripts/
@@ -350,6 +358,7 @@ The optional `liveChunkAcknowledgements` flag indicates that the Host reports `a
 Older Hosts omit the flag. Restart DSH and refresh the Web UI after updating the plugin to enable upload pacing.
 
 The live result includes newly confirmed `text` and an optional `preview` of the current stream.
+The optional `wordTimings` field helps the Client align words across streams.
 Clients that use `preview` ignore `text` for that update. See the [Host contract](docs/host-contract.md#remote-methods).
 
 The service owns one TinyASR provider. It does not build a provider registry. A second provider can join later through the same interface.

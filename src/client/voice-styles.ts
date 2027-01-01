@@ -143,6 +143,31 @@ export const voiceStyles = `
   color: var(--dsw-alias-label-tertiary);
 }
 
+.ds-voice-chunks {
+  margin: 4px 8px 3px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-voice-chunks .ds-voice-row { padding: 0; }
+.ds-voice-chunks input {
+  display: block;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--dsw-alias-brand-primary);
+}
+
+.ds-voice-bounds,
+.ds-voice-chunks [role=status] {
+  display: flex;
+  justify-content: space-between;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  white-space: normal;
+}
+
 .ds-voice-track {
   box-sizing: border-box;
   width: 36px;
@@ -187,7 +212,8 @@ export const voiceStyles = `
   .ds-voice-search input { font-size: 16px; }
 }
 
-.ds-voice-toolbar button:focus-visible {
+.ds-voice-toolbar button:focus-visible,
+.ds-voice-chunks input:focus-visible {
   outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
 }
 

@@ -31,7 +31,10 @@ The component cancels from any state on Escape, page hide, session change, and u
 The idle toolbar shows the current language. A send icon indicates that **Auto send** is on.
 `VoiceSettings` uses the slot's `useDocumentPortal` hook to open the menu above the toolbar.
 The language list accepts a name or code. The switch exposes its state through `aria-checked`.
-Each change calls `voice.configure` with one preference. The menu never starts recording or submits the draft.
+Language and Auto send each call `voice.configure` with one preference.
+**Max chunks** uses the browser key `dsh-local-voice-mode.maxChunks` for the current origin.
+The slider accepts 50 to 240 in steps of 10. Missing or invalid values select 100.
+If storage fails, the selection stays in memory. The Host receives no chunk preference. The menu never starts recording or submits the draft.
 Escape returns to the previous level. An outside click, a session change or the start of recording closes the menu.
 
 ## Audio capture
@@ -50,7 +53,8 @@ Stop releases the microphone and drains this queue before closing the uplink. Ca
 Older Hosts omit the flag and can skip silent chunks. The Client sends directly to those Hosts.
 
 Each stream counts the WAV headers and samples against the Host byte and duration limits.
-The Client finishes the current stream before the next chunk would exceed either limit.
+The Client also counts each WAV, including silence, short frames and replayed audio.
+The Client finishes the current stream before the next chunk would exceed any limit.
 The next stream can receive audio while the previous stream finishes.
 The Client applies results in capture order. A stream limit alone never submits a message.
 If eight streams still await processing, the Client reports an interruption before opening another stream.
@@ -67,7 +71,13 @@ The defaults are: speech threshold 0.02, silence threshold 0.01, window 100 ms, 
 ## Draft insertion
 
 The component captures the selection and draft revision before recording.
-Each `preview` contains the current stream. A new stream can only revise its own words. The component ignores identical previews.
+Each `preview` contains the current stream. The component ignores identical previews.
+At a limit, the Client keeps up to four recent chunks in memory for the next stream.
+It skips replay if either side is quiet, the Host lacks word timing or the stream has under four seconds of audio.
+Replay uses the same upload queue. The Client ignores previews that cover only replayed audio.
+The Client can revise only the overlapping suffix and new words. It aligns matching words by time near the middle.
+When spelling changes, the Client uses word times to replace the clipped word.
+A pause that ends a message, Stop and cancellation discard the audio history.
 It appends a new suffix or replaces the previous dictated range with `inputActions.insertText(text, span)`.
 An empty preview removes the previous dictated text. An older Host can omit `preview` and send incremental `text` alone.
 
