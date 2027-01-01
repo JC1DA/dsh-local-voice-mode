@@ -100,6 +100,9 @@ The Host prepares one TinyASR model pack at a time. Preparation has these steps:
 6. Gunzip the files into the cache directory.
 7. Load the WebAssembly module and the model pack.
 
+The default origin uses a [fixed model revision](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models).
+Custom mirrors keep the `resolve/main` path and must serve the same compressed files.
+
 The plugin never downloads all language packs. It downloads the pack that the user selects. Verified files remain in the cache. The next session reuses them.
 
 TinyASR model packs are 30–38 MiB gzipped each. Silero VAD is 1,936,861 bytes. The paragraph model is 714,826 bytes. The WebAssembly build is 885,977 bytes. A loaded model uses about 100–120 MiB of RAM.

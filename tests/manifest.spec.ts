@@ -56,8 +56,26 @@ describe('manifest', () => {
     expect(() => verifyGunzippedBytes(new Uint8Array(asset.uncompressedBytes - 1), asset)).toThrow(AssetVerificationError)
   })
 
-  it('builds one download URL per asset at the pinned origin', () => {
-    const asset = PACK_ASSETS['en-ru-uk']!
-    expect(assetUrl(MODEL_ORIGIN, asset)).toBe('https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/en-ru-uk.tzf.gz')
+  it('pins the Vietnamese archive published by Hugging Face', () => {
+    expect(PACK_ASSETS.vi).toEqual({
+      name: 'vi.tzf',
+      path: 'models/vi.tzf.gz',
+      bytes: 36794068,
+      sha256: '57435cb0ccc03aabd571b15fe550dcb5474f7abc75d4e7f541aaa7d5cf6d25fe',
+      uncompressedBytes: 41179177,
+    })
+  })
+
+  it('uses the pinned model revision for all official downloads', () => {
+    const release = 'https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239'
+    for (const asset of DOWNLOAD_ASSETS) {
+      expect(assetUrl(MODEL_ORIGIN, asset)).toBe(`${release}/${asset.path}`)
+      expect(assetUrl(`${MODEL_ORIGIN}/`, asset)).toBe(`${release}/${asset.path}`)
+    }
+  })
+
+  it('keeps the existing download path for custom model mirrors', () => {
+    expect(assetUrl('https://mirror.example.com/', PACK_ASSETS.vi))
+      .toBe('https://mirror.example.com/TelegramMessenger/TinyASR/resolve/main/models/vi.tzf.gz')
   })
 })

@@ -1,7 +1,8 @@
 # Plans
 
-This index lists the Host service registration and live transcription operations.
+This index lists Host registration, live transcription and model preparation.
 
 - [Voice mode Host service registration](2026-12-31-1150-voice-mode-service-registration.md)
 - [Live local transcription in the composer](2026-12-31-2131-live-transcription.md)
 - [Live transcription and word spacing](2027-01-01-0040-live-word-spacing.md)
+- [TinyASR language pack integrity](2027-01-01-0111-tinyasr-pack-integrity.md)

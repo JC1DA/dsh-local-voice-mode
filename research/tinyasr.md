@@ -32,7 +32,7 @@ The plugin instantiates the build with `WebAssembly.instantiate(module, { env: {
 
 ## Model assets
 
-The Hugging Face repository stores the assets under `models/`. The plugin downloads them from `${origin}/TelegramMessenger/TinyASR/resolve/main/models/<file>`.
+The Hugging Face repository stores the assets under `models/`. The default origin uses the model commit above in `resolve/<commit>/models/<file>`. Custom mirrors use `resolve/main/models/<file>`.
 
 | Asset | File | Compressed size | Compressed SHA-256 | Uncompressed size |
 | --- | --- | --- | --- | --- |
