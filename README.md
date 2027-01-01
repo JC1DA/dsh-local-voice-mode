@@ -1,6 +1,6 @@
-# DeepSeek local voice mode
+# DSH local voice mode
 
-A DeepSeek Harness bundle that adds on-device voice input to the Web UI. It uses TinyASR, a multilingual INT4 Zipformer speech recognition library. The plugin keeps recordings on the Host machine. It does not upload audio to a cloud service.
+`dsh-local-voice-mode` is a DeepSeek Harness bundle that adds on-device voice input to the Web UI. It uses TinyASR, a multilingual INT4 Zipformer speech recognition library. The plugin keeps recordings on the Host machine. It does not upload audio to a cloud service.
 
 ## Status
 
@@ -169,6 +169,10 @@ The bundle is not published. Build it from this repository, then install it into
 6. Open the Web UI in a browser. The printed URL carries an auth token.
 7. Prepare the model. Open a session and click Prepare beside the microphone. The first preparation downloads the selected language pack.
 
+When you replace a previous package name, back up the profile first. Remove the previous bundle before starting DSH.
+If the profile overrides the voice settings, change both `id` and `name` in that row to `dsh-local-voice-mode`.
+Keep its `config` section and model cache path.
+
 The profile needs the `@deepseek-ai/dsh-web-app` bundle. A profile that only lists `@deepseek-ai/dsh-base` cannot serve the Web UI.
 
 ## Configuration
@@ -179,8 +183,8 @@ Deployment values live in the plugin row in `cordis.patch.yml`. The plugin valid
 
 ```yaml
 - insert:
-    - id: ds-voice-mode
-      name: 'ds-voice-mode'
+    - id: dsh-local-voice-mode
+      name: 'dsh-local-voice-mode'
       config:
         dataRoot: !!js dshHomePath('voice-mode')
 ```
@@ -286,6 +290,7 @@ ds_voice_mode/
 │   │   └── preparation.ts
 │   ├── shared/
 │   │   ├── languages.ts
+│   │   ├── package.ts
 │   │   └── types.ts
 │   └── client/
 │       ├── index.ts
@@ -408,7 +413,7 @@ The Host build runs `tsc` first. The compiler emits JavaScript and declarations 
 Install the packed bundle into a DSH profile:
 
 ```sh
-dsh plugin --profile <name> add ./ds-voice-mode-0.1.0.tgz
+dsh plugin --profile <name> add ./dsh-local-voice-mode-0.1.0.tgz
 dsh --profile <name> --dump-config
 dsh --profile <name> --port 3081 --no-open --trusted-host 127.0.0.1:3081
 ```

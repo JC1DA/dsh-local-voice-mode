@@ -1,4 +1,5 @@
 /** Host Typert contribution for the voice mode Remote namespace. */
+import { PACKAGE_NAME } from './shared/package.ts'
 import { METHODS, hostInvocation } from './typert.methods.ts'
 import {
   voiceCatalogSchema,
@@ -12,7 +13,7 @@ import {
 
 /** Host contribution registered with the Typert registry. */
 export const TYPERT = {
-  package: 'ds-voice-mode',
+  package: PACKAGE_NAME,
   face: 'host',
   schemas: [
     { name: 'VoiceCatalog', create: () => voiceCatalogSchema },

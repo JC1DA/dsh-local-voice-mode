@@ -1,17 +1,34 @@
 /** The live Remote contract carries canonical audio chunks and ordered text pieces. */
 import { describe, expect, it } from 'vitest'
 import { LiveTranscript, appendWords, type TimedWord } from '../src/runtime/transcript.ts'
+import { name } from '../src/index.ts'
+import { TYPERT } from '../src/typert.host.ts'
 import { METHODS, hostInvocation } from '../src/typert.methods.ts'
+import { TYPERT_REMOTE } from '../src/typert.remote-client.ts'
 import { voiceLiveAudioChunkStrictSchema, voiceLiveTranscriptSchema, voiceLiveTranscriptStrictSchema } from '../src/typert.schemas.ts'
 
 describe('live transcription Remote contract', () => {
+  it('registers the same voice methods under the new package on the Host and Client', () => {
+    expect(name).toBe('dsh-local-voice-mode')
+    expect(TYPERT.package).toBe(name)
+    expect(TYPERT_REMOTE.package).toBe(name)
+    const expected = Object.keys(METHODS).map(endpoint => ({
+      id: `${name}#${endpoint}`,
+      service: 'voiceMode',
+      namespace: 'voice',
+      method: endpoint.split('/')[1],
+    }))
+    expect(TYPERT.invocations).toMatchObject(expected)
+    expect(TYPERT_REMOTE.descriptors).toMatchObject(expected)
+  })
+
   it('publishes one stream with a typed audio uplink', () => {
     const method = METHODS['voice/transcribeLive']
     const descriptor = hostInvocation('voice/transcribeLive', method)
     expect(method.mode).toBe('stream')
     expect(method.parameters).toHaveLength(1)
-    expect(descriptor.uplink?.codec).toMatchObject({ typeSymbol: 'ds-voice-mode#VoiceLiveAudioChunk' })
-    expect(descriptor.result).toMatchObject({ typeSymbol: 'ds-voice-mode#VoiceLiveTranscript' })
+    expect(descriptor.uplink?.codec).toMatchObject({ typeSymbol: 'dsh-local-voice-mode#VoiceLiveAudioChunk' })
+    expect(descriptor.result).toMatchObject({ typeSymbol: 'dsh-local-voice-mode#VoiceLiveTranscript' })
   })
 
   it('accepts canonical chunk and result shapes', () => {

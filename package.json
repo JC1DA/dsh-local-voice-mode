@@ -1,5 +1,5 @@
 {
-  "name": "ds-voice-mode",
+  "name": "dsh-local-voice-mode",
   "version": "0.1.0",
   "description": "Local voice input for the DeepSeek Harness Web UI, powered by TinyASR",
   "type": "module",

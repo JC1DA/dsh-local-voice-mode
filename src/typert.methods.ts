@@ -1,4 +1,5 @@
 /** Typert method facts shared by the Host descriptor and the Client remote contribution. */
+import { PACKAGE_NAME } from './shared/package.ts'
 import { z } from 'zod'
 import type { InvocationDescriptor, TypertRemoteMethodSpec } from '@deepseek-ai/dsh-typert-protocol'
 import {
@@ -16,8 +17,6 @@ import {
   voiceTranscriptionRequestStrictSchema,
 } from './typert.schemas.ts'
 
-/** Package name used in every Typert id and type symbol. */
-const PACKAGE = 'ds-voice-mode'
 /** Cordis service key that owns the Remote methods. */
 const SERVICE = 'voiceMode'
 /** Wire namespace exposed to the browser. */
@@ -61,19 +60,19 @@ const voidResult = {
 
 /** The catalog result codec. */
 const catalogResult = {
-  ...codec(voiceCatalogSchema, `${PACKAGE}#VoiceCatalog`, 'Complete voice mode catalog.'),
-  strictCodec: codec(voiceCatalogStrictSchema, `${PACKAGE}#VoiceCatalog`, 'Complete voice mode catalog.'),
+  ...codec(voiceCatalogSchema, `${PACKAGE_NAME}#VoiceCatalog`, 'Complete voice mode catalog.'),
+  strictCodec: codec(voiceCatalogStrictSchema, `${PACKAGE_NAME}#VoiceCatalog`, 'Complete voice mode catalog.'),
 }
 
 /** The transcript result codec. */
-const transcriptResult = codec(voiceTranscriptSchema, `${PACKAGE}#VoiceTranscript`, 'Final transcript without adding a Session event.')
+const transcriptResult = codec(voiceTranscriptSchema, `${PACKAGE_NAME}#VoiceTranscript`, 'Final transcript without adding a Session event.')
 /** The live transcript result codec. */
 const liveTranscriptResult = {
-  ...codec(voiceLiveTranscriptSchema, `${PACKAGE}#VoiceLiveTranscript`, 'Newly confirmed text and the current preview of the recording.'),
-  strictCodec: codec(voiceLiveTranscriptStrictSchema, `${PACKAGE}#VoiceLiveTranscript`, 'Newly confirmed text and the current preview of the recording.'),
+  ...codec(voiceLiveTranscriptSchema, `${PACKAGE_NAME}#VoiceLiveTranscript`, 'Newly confirmed text and the current preview of the recording.'),
+  strictCodec: codec(voiceLiveTranscriptStrictSchema, `${PACKAGE_NAME}#VoiceLiveTranscript`, 'Newly confirmed text and the current preview of the recording.'),
 }
 /** The live audio chunk codec. */
-const liveAudioChunkCodec = codec(voiceLiveAudioChunkSchema, `${PACKAGE}#VoiceLiveAudioChunk`, 'One canonical WAV chunk from a live recording.')
+const liveAudioChunkCodec = codec(voiceLiveAudioChunkSchema, `${PACKAGE_NAME}#VoiceLiveAudioChunk`, 'One canonical WAV chunk from a live recording.')
 
 /** The Remote method specs keyed by endpoint. */
 export const METHODS = {
@@ -100,7 +99,7 @@ export const METHODS = {
     parameters: [
       parameter(
         'request',
-        `${PACKAGE}#VoiceTranscriptionRequest`,
+        `${PACKAGE_NAME}#VoiceTranscriptionRequest`,
         voiceTranscriptionRequestSchema,
         voiceTranscriptionRequestStrictSchema,
         'Audio and language hint.',
@@ -117,7 +116,7 @@ export const METHODS = {
     parameters: [
       parameter(
         'request',
-        `${PACKAGE}#VoiceLiveTranscriptionRequest`,
+        `${PACKAGE_NAME}#VoiceLiveTranscriptionRequest`,
         voiceLiveTranscriptionRequestSchema,
         voiceLiveTranscriptionRequestStrictSchema,
         'Language hint for the live recording.',
@@ -148,7 +147,7 @@ export const METHODS = {
     parameters: [
       parameter(
         'patch',
-        `${PACKAGE}#VoiceSelectionPatch`,
+        `${PACKAGE_NAME}#VoiceSelectionPatch`,
         voiceSelectionPatchSchema,
         voiceSelectionPatchStrictSchema,
         'Preference changes.',
@@ -164,7 +163,7 @@ export function hostInvocation(endpoint: string, spec: TypertRemoteMethodSpec): 
   const namespace = endpoint.slice(0, separator)
   const method = endpoint.slice(separator + 1)
   return {
-    id: `${PACKAGE}#${endpoint}`,
+    id: `${PACKAGE_NAME}#${endpoint}`,
     service: spec.service,
     namespace,
     method,

@@ -4,7 +4,7 @@ This file documents the build pipeline and the package boundary. The code is the
 
 ## Package
 
-The package name is `ds-voice-mode`. The version is `0.1.0`. The package is private. The package type is `module`. The package engines are Node `^24.22.3 || >=26.13.1` and DSH `>=0.4.1-alpha.1 <0.5.0`.
+The package name is `dsh-local-voice-mode`. The version is `0.1.0`. The package is private. The package type is `module`. The package engines are Node `^24.22.3 || >=26.13.1` and DSH `>=0.4.1-alpha.1 <0.5.0`.
 
 The package exports:
 
@@ -22,7 +22,7 @@ The package files are `lib`, `locale`, `runtime`, `src`, `cordis.patch.yml`, and
 
 ## Bundle patch
 
-`cordis.patch.yml` inserts one plugin row. The row id is `ds-voice-mode`. The row name is `ds-voice-mode`. The row config sets `dataRoot` to `dshHomePath('voice-mode')`. The package manifest declares `dsh.bundle.patch` and `dsh.client`.
+`cordis.patch.yml` inserts one plugin row. The row id is `dsh-local-voice-mode`. The row name is `dsh-local-voice-mode`. The Typert loader registers the same package. The row config sets `dataRoot` to `dshHomePath('voice-mode')`. The package manifest declares `dsh.bundle.patch` and `dsh.client`.
 
 The `dsh.client` declaration sets `platform` to `web`. The declaration lists the Client inject packages. The declaration lists no external packages. The Client bundle stays external for React and Zod.
 

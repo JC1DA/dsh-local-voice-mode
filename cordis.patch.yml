@@ -1,10 +1,10 @@
 - insert:
-    - id: ds-voice-mode
-      name: 'ds-voice-mode'
+    - id: dsh-local-voice-mode
+      name: 'dsh-local-voice-mode'
       config:
         dataRoot: !!js dshHomePath('voice-mode')
 - id: typert-loader
   config:
     packages:
       - '@deepseek-ai/dsh-file-reference'
-      - 'ds-voice-mode'
+      - 'dsh-local-voice-mode'

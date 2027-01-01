@@ -50,7 +50,7 @@ export const en = {
   'resource': 'Resource',
   'message': 'Message',
   'openSettings': 'Open settings',
-  'title': 'Voice mode',
+  'title': 'DSH local voice mode',
   'description': 'Local speech recognition with TinyASR',
 } as const
 
@@ -110,6 +110,6 @@ export const zh = {
   'resource': '资源',
   'message': '消息',
   'openSettings': '打开设置',
-  'title': '语音模式',
+  'title': 'DSH 本地语音模式',
   'description': '使用 TinyASR 的本地语音识别',
 } satisfies Record<keyof typeof en, string>

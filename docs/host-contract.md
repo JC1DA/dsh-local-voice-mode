@@ -4,11 +4,11 @@ This file documents the Host plugin boundary. The code is the authority. This fi
 
 ## Plugin entry
 
-`src/index.ts` exports `inject`, `name`, `Config`, `RawConfig`, and `apply`. The `apply` function mounts `VoiceModeService`. The plugin row id is `ds-voice-mode`. The Settings namespace is the plugin row id. The plugin reads the row id from `ctx.fiber.entry.options.id`.
+`src/index.ts` exports `inject`, `name`, `Config`, and `RawConfig`. The Host loader mounts the default export, `VoiceModeService`. The plugin row id is `dsh-local-voice-mode`. The Settings namespace is the plugin row id. The plugin reads the row id from `ctx.fiber.entry.options.id`.
 
 ## Service
 
-`VoiceModeService` extends `TypertRemoteService`. The service key is `voiceMode`. The Remote namespace is `voice`. The service injects `typert` and `settings`.
+`VoiceModeService` extends `TypertRemoteService`. The service key is `voiceMode`. The Remote namespace is `voice`. The service injects `typert` and looks up `settings` when it saves preferences.
 
 The service owns one `TinyAsrPreparation`. The preparation owns the model cache, the worker, and the serialized inference queue. The service subscribes to preparation changes and Settings document updates. The service emits catalog changes to stream followers.
 

@@ -41,6 +41,7 @@ ds_voice_mode/
 │   │   └── preparation.ts
 │   ├── shared/
 │   │   ├── languages.ts
+│   │   ├── package.ts
 │   │   └── types.ts
 │   └── client/
 │       ├── index.ts

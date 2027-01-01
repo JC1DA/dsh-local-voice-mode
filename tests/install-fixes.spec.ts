@@ -46,8 +46,13 @@ describe('bundle manifest', () => {
 describe('Typert Host loader patch', () => {
   it('lists the voice bundle as a Host contribution package', () => {
     const patch = read('cordis.patch.yml')
+    const manifest = JSON.parse(read('package.json')) as { name: string }
+    expect(manifest.name).toBe('dsh-local-voice-mode')
+    expect(patch).toContain(`id: ${manifest.name}`)
+    expect(patch).toContain(`name: '${manifest.name}'`)
     expect(patch).toContain('id: typert-loader')
-    expect(patch).toContain("- 'ds-voice-mode'")
+    expect(patch).toContain(`- '${manifest.name}'`)
+    expect(patch).toContain("dshHomePath('voice-mode')")
   })
 })
 

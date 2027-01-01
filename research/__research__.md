@@ -10,3 +10,4 @@ This index lists evidence for Host registration, live transcription and model pr
 - [Continuous dictation](2027-01-01-0137-continuous-dictation.md)
 - [Live audio upload](2027-01-01-0203-live-upload.md)
 - [Voice settings menu](2027-01-01-0228-voice-menu.md)
+- [Voice plugin name](2027-01-01-0252-plugin-name.md)

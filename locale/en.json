@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Voice mode",
+    "title": "DSH local voice mode",
     "description": "Record speech in the composer and transcribe it on the Host with TinyASR. Audio stays on this machine."
   }
 }

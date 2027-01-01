@@ -1,5 +1,6 @@
 /** Build the browser Client bundle as a module-loader factory. */
 import { build } from 'tsdown'
+import manifest from '../package.json' with { type: 'json' }
 
 await build({
   config: false,
@@ -16,6 +17,6 @@ await build({
     onlyBundle: false,
   },
   // tsdown ignores intro. The CJS preamble must sit inside the factory banner.
-  banner: { js: 'window.__ModuleLoader__.load({ id: "ds-voice-mode", factory: (require) => {\nvar module = { exports: {} }; var exports = module.exports;' },
+  banner: { js: `window.__ModuleLoader__.load({ id: ${JSON.stringify(manifest.name)}, factory: (require) => {\nvar module = { exports: {} }; var exports = module.exports;` },
   footer: { js: 'return module.exports; } });' },
 })
