@@ -270,6 +270,7 @@ Each action stops the microphone and releases its tracks.
 
 ```text
 ds_voice_mode/
+├── LICENSE
 ├── package.json
 ├── cordis.patch.yml
 ├── icon.svg
@@ -577,7 +578,7 @@ TinyASR and its model files use Apache-2.0. Silero VAD uses MIT. The models were
 
 ## License
 
-This repository has no license file yet. Add one before publishing.
+The plugin code uses the [MIT License](LICENSE).
 
 TinyASR and its model files use Apache-2.0. Silero VAD uses MIT. The models were trained primarily on YODAS v3, which uses CC BY 3.0. See the TinyASR model card for attribution.
 

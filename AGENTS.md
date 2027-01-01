@@ -15,6 +15,7 @@ The first version uses this layout:
 
 ```text
 ds_voice_mode/
+├── LICENSE
 ├── package.json
 ├── cordis.patch.yml
 ├── icon.svg
